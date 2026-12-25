@@ -1,0 +1,64 @@
+// Puts everything the web server needs into dist/.
+import { build, transform } from 'esbuild';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+
+process.chdir(path.join(import.meta.dirname, '..'));
+const version = JSON.parse(fs.readFileSync('package.json')).version;
+const read = f => fs.readFileSync(f);
+const out = new Map();
+
+// Files in assets/ carry a hash of their content in the name.
+const asset = (name, content) => {
+  const { name: base, ext } = path.parse(name);
+  const file = `assets/${base}-${createHash('sha256').update(content).digest('hex').slice(0, 10)}${ext}`;
+  out.set(file, Buffer.from(content));
+  return file;
+};
+
+const pictures = {};
+for (const f of ['sprites.png', 'kye.svg', 'tiles.svg', 'quicksand.woff2']) pictures[f] = asset(f, read('src/assets/' + f));
+const files = { sprites: pictures['sprites.png'], levels: asset('levels.txt', read('src/data/levels.txt')) };
+
+const css = (await transform(String(read('src/style.css')).replace(/url\("assets\/([\w.-]+)"\)/g, (_, f) => `url("${path.basename(pictures[f])}")`), { loader: 'css', minify: true, target: ['chrome80', 'firefox78', 'safari14'] })).code;
+const js = (await build({
+  entryPoints: ['src/main.js'], bundle: true, minify: true, write: false, format: 'iife', target: ['chrome80', 'firefox78', 'safari14'],
+  define: { FILES: JSON.stringify(files), VERSION: JSON.stringify(version) },
+  banner: { js: '/*! kye-web, Copyright (C) 2026 Geoff Woollams, GPL-3.0-or-later. Based on kye-web by Geoff Woollams, https://github.com/geoffwoollams/kye-web. Based on Kye by Geoff Woollams, https://github.com/geoffwoollams/Kye. See legal/NOTICE.txt */' },
+})).outputFiles[0].text;
+const style = asset('style.css', css), script = asset('main.js', js);
+
+out.set('index.html', Buffer.from(String(read('src/index.html')).replace('<!--assets-->', [
+  `<link rel="stylesheet" href="${style}">`,
+  `<link rel="preload" href="${pictures['quicksand.woff2']}" as="font" type="font/woff2" crossorigin>`,
+  `<script src="${script}" defer></script>`,
+].join('\n'))));
+for (const f of ['icon.svg', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest']) out.set(f, read('src/' + f));
+for (const [name, from] of [['LICENSE', 'LICENSE'], ['NOTICE', 'NOTICE'], ['THIRD-PARTY', 'THIRD-PARTY.md']]) out.set(`legal/${name}.txt`, read(from));
+
+const list = ['./', ...[...out.keys()].filter(f => f !== 'index.html')];
+const stamp = createHash('sha256');
+for (const [name, content] of out) stamp.update(name).update(content);
+out.set('sw.js', Buffer.from((await transform(String(read('src/sw.js')), { minify: true, define: { BUILD: JSON.stringify(stamp.digest('hex').slice(0, 12)), FILES: JSON.stringify(list) } })).code));
+
+fs.rmSync('dist', { recursive: true, force: true });
+let total = 0, packed = 0;
+for (const [name, content] of out) {
+  const file = path.join('dist', name);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, content);
+  let size = content.length;
+  if (/\.(html|js|css|svg|txt|webmanifest)$/.test(name)) {
+    const br = zlib.brotliCompressSync(content, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: content.length } });
+    fs.writeFileSync(file + '.br', br);
+    fs.writeFileSync(file + '.gz', zlib.gzipSync(content, { level: 9 }));
+    size = br.length;
+  }
+  total += content.length;
+  packed += size;
+  console.log(String(size).padStart(8), name);
+}
+fs.cpSync('server/api', 'dist/api', { recursive: true, filter: f => path.basename(f) !== 'config.php' });
+console.log(`${(packed / 1000).toFixed(1)} kB compressed, ${(total / 1000).toFixed(1)} kB in all, ${out.size} files`);

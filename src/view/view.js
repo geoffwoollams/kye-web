@@ -1,0 +1,290 @@
+import { PICTURES } from './pictures.js';
+import { BY_CODE, KINDS } from '../engine/items.js';
+import { WIDTH, HEIGHT } from '../engine/level.js';
+
+// Draws a world. Only the cells where something changed are drawn again, and nothing at all when nothing moved.
+
+const SHEET_COLUMNS = 8, SHEET_ROWS = 19;
+const SPEED = 18;  // cells a second that a picture slides toward its item
+const SNAP = 2.6;  // a longer way than this is a jump
+
+export class View {
+  constructor(canvas, sheet) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d', { alpha: false });
+    this.sheet = sheet;
+    this.size = 0;
+    this.marks = false; // rings around what kills
+    this.calm = false;  // fewer effects
+    this.dirty = new Uint8Array(WIDTH * HEIGHT);
+    this.sparks = [];
+    this.ghosts = [];
+    this.drawn = [];
+    this.frame = 0;
+    this.time = 0;
+    this.all = true;
+  }
+
+  // Sets the size of a cell in device pixels. The pictures are enlarged once, sharp, to that size.
+  resize(cell, ratio) {
+    if (cell !== this.size) {
+      this.size = cell;
+      this.canvas.width = cell * WIDTH;
+      this.canvas.height = cell * HEIGHT;
+      const whole = Math.max(1, Math.ceil(cell / 16));
+      const paint = (source, w, h, smooth) => {
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const x = c.getContext('2d');
+        x.imageSmoothingEnabled = smooth;
+        x.imageSmoothingQuality = 'high';
+        x.drawImage(source, 0, 0, w, h);
+        return c;
+      };
+      const big = paint(this.sheet, SHEET_COLUMNS * 16 * whole, SHEET_ROWS * 16 * whole, false);
+      this.pictures = cell === 16 * whole ? big : paint(big, SHEET_COLUMNS * cell, SHEET_ROWS * cell, true);
+    }
+    this.canvas.style.width = cell * WIDTH / ratio + 'px';
+    this.canvas.style.height = cell * HEIGHT / ratio + 'px';
+    this.all = true;
+  }
+
+  start() {
+    this.sparks.length = this.ghosts.length = this.drawn.length = 0;
+    this.time = 0;
+    this.all = true;
+  }
+
+  spark(x, y) {
+    const dots = [];
+    for (let n = 0; n < (this.calm ? 0 : 40); n++) {
+      const angle = Math.random() * 7, way = Math.sqrt(Math.random());
+      dots.push([Math.cos(angle) * way, Math.sin(angle) * way, Math.random()]);
+    }
+    this.sparks.push({ x, y, age: 0, dots });
+  }
+
+  ghost(x, y) { this.ghosts.push({ x, y, alpha: 0.196, speed: 0 }); }
+
+  // Where an item's picture is now, and what it looks like. True if that is different from what is on the screen.
+  update(item, dt) {
+    const p = PICTURES[item.kind.name];
+    let v = item.view;
+    if (!v) {
+      v = item.view = { x: item.px, y: item.py, cell: -1, rot: 0, flip: 0, ring: false, born: this.time, turn: 0, turnAt: this.time, oldX: item.px, oldY: item.py, frame: 0 };
+    }
+    let x = item.px, y = item.py;
+    if (p.smooth) {
+      const dx = x - v.x, dy = y - v.y, way = Math.sqrt(dx * dx + dy * dy), step = SPEED * dt;
+      if (way > step && way <= SNAP) {
+        x = v.x + dx / way * step;
+        y = v.y + dy / way * step;
+      }
+    }
+
+    let cell = p.cells[0], flip = 0;
+    const age = this.time - v.born;
+    if (item.kind.blackhole) cell = p.cells[item.sprite];
+    else if (p.delay) cell = p.cells[(1 + Math.floor(age / p.delay)) % p.cells.length];
+
+    if (p.turn && !this.calm) {
+      if (p.axis === 'x' || p.axis === 'y') flip = Math.floor(age / p.turn[0]) % 2 ? (p.axis === 'x' ? 1 : 2) : 0;
+      else while (this.time > v.turnAt + p.turn[0]) {
+        v.turnAt += p.turn[0];
+        v.turn += p.axis === 'random' && Math.random() < 0.5 ? -p.turn[1] : p.turn[1];
+      }
+    }
+    if (item.kind.sploder && item.moves <= 1 && !this.calm) { // about to go off
+      if (!v.armed) { v.armed = true; v.turnAt = this.time; }
+      while (this.time > v.turnAt + 0.1) { v.turnAt += 0.1; v.turn += 22.5; }
+    }
+    const rot = (((p.rot || 0) + item.rot + v.turn) % 360 + 360) % 360;
+    const ring = this.marks && item.kind.kills && !item.stuck;
+    const changed = x !== v.x || y !== v.y || cell !== v.cell || rot !== v.rot || flip !== v.flip || ring !== v.ring;
+    if (changed) {
+      v.oldX = v.x; v.oldY = v.y; v.oldRot = v.rot;
+      v.x = x; v.y = y; v.cell = cell; v.rot = rot; v.flip = flip; v.ring = ring;
+    }
+    return changed;
+  }
+
+  // Marks the cells that a picture at x, y covers. A turned one sticks out.
+  mark(x, y, wide) {
+    const r = wide ? 0.25 : 0;
+    const x1 = Math.min(WIDTH - 1, Math.ceil(x + r)), y1 = Math.min(HEIGHT - 1, Math.ceil(y + r));
+    for (let cx = Math.max(0, Math.floor(x - r)); cx <= x1; cx++)
+      for (let cy = Math.max(0, Math.floor(y - r)); cy <= y1; cy++) {
+        const n = cx * HEIGHT + cy;
+        if (!this.dirty[n]) { this.dirty[n] = 1; this.count++; }
+      }
+  }
+
+  covers(x, y, wide) {
+    const r = wide ? 0.25 : 0;
+    const x1 = Math.min(WIDTH - 1, Math.ceil(x + r)), y1 = Math.min(HEIGHT - 1, Math.ceil(y + r));
+    for (let cx = Math.max(0, Math.floor(x - r)); cx <= x1; cx++)
+      for (let cy = Math.max(0, Math.floor(y - r)); cy <= y1; cy++) if (this.dirty[cx * HEIGHT + cy]) return true;
+    return false;
+  }
+
+  // dt: seconds of play since the last call. Returns whether anything was drawn.
+  draw(world, dt) {
+    this.time += dt;
+    this.count = 0;
+    const frame = ++this.frame, wide = rot => rot % 90 !== 0;
+    for (const item of world.items) {
+      if (!item.alive) continue;
+      const fresh = !item.view;
+      if (this.update(item, dt) || fresh) {
+        const v = item.view;
+        if (!fresh) this.mark(v.oldX, v.oldY, wide(v.oldRot));
+        this.mark(v.x, v.y, wide(v.rot));
+        if (fresh) this.drawn.push(item);
+      }
+      item.view.frame = frame;
+    }
+    // What is gone leaves its cells.
+    let kept = 0;
+    for (const item of this.drawn) {
+      if (item.view.frame === frame) this.drawn[kept++] = item;
+      else this.mark(item.view.x, item.view.y, wide(item.view.rot));
+    }
+    this.drawn.length = kept;
+    this.effects(dt, world);
+
+    if (this.all) {
+      this.dirty.fill(1);
+      this.count = WIDTH * HEIGHT;
+    }
+    if (!this.count) return false;
+    this.paint();
+    this.dirty.fill(0);
+    this.all = false;
+    return true;
+  }
+
+  effects(dt, world) {
+    for (const s of this.sparks) {
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) this.mark(Math.max(0, s.x + dx), Math.max(0, s.y + dy));
+      s.age += dt;
+    }
+    if (this.sparks.length) this.sparks = this.sparks.filter(s => s.age < 0.5);
+    for (const g of this.ghosts) {
+      this.mark(g.x, g.y);
+      // Fades like Unity's SmoothDamp with a time of 0.1.
+      const omega = 20, e = omega * dt, exp = 1 / (1 + e + 0.48 * e * e + 0.235 * e * e * e), t = (g.speed + omega * g.alpha) * dt;
+      g.speed = (g.speed - omega * t) * exp;
+      g.alpha = (g.alpha + t) * exp;
+    }
+    if (this.ghosts.length) this.ghosts = this.ghosts.filter(g => g.alpha > 0.001);
+    const f = world.ghost, old = this.follow;
+    if ((f && f.x) !== (old && old.x) || (f && f.y) !== (old && old.y)) {
+      if (old) this.mark(old.x, old.y);
+      if (f) this.mark(f.x, f.y);
+      this.follow = f ? { x: f.x, y: f.y } : null;
+    }
+  }
+
+  paint() {
+    const { ctx, size: s, dirty } = this;
+    ctx.save();
+    if (this.count < WIDTH * HEIGHT) {
+      ctx.beginPath();
+      for (let x = 0; x < WIDTH; x++) {
+        for (let y = 0; y < HEIGHT; y++) {
+          if (!dirty[x * HEIGHT + y]) continue;
+          let n = 1;
+          while (y + n < HEIGHT && dirty[x * HEIGHT + y + n]) n++;
+          ctx.rect(x * s, (HEIGHT - y - n) * s, s, n * s);
+          y += n;
+        }
+      }
+      ctx.clip();
+    }
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, WIDTH * s, HEIGHT * s);
+    let above = false;
+    for (const item of this.drawn) {
+      const v = item.view;
+      if (item.kind.door) above = true;
+      else if (this.covers(v.x, v.y, v.rot % 90 !== 0)) this.picture(v);
+    }
+    ctx.globalAlpha = 0.196;
+    if (this.follow) this.stamp(0, this.follow.x, this.follow.y);
+    for (const g of this.ghosts) {
+      ctx.globalAlpha = Math.max(0, g.alpha);
+      this.stamp(0, g.x, g.y);
+    }
+    ctx.globalAlpha = 1;
+    if (above) for (const item of this.drawn) if (item.kind.door && this.covers(item.view.x, item.view.y)) this.picture(item.view);
+    for (const p of this.sparks) this.burst(p);
+    ctx.restore();
+  }
+
+  stamp(cell, x, y) {
+    const s = this.size;
+    this.ctx.drawImage(this.pictures, cell % SHEET_COLUMNS * s, (cell / SHEET_COLUMNS | 0) * s, s, s, Math.round(x * s), Math.round((HEIGHT - 1 - y) * s), s, s);
+  }
+
+  picture(v) {
+    const { ctx, size: s } = this;
+    if (v.rot === 0 && !v.flip) this.stamp(v.cell, v.x, v.y);
+    else {
+      ctx.save();
+      ctx.translate(Math.round(v.x * s) + s / 2, Math.round((HEIGHT - 1 - v.y) * s) + s / 2);
+      if (v.rot) ctx.rotate(-v.rot * Math.PI / 180);
+      if (v.flip) ctx.scale(v.flip === 2 ? -1 : 1, v.flip === 1 ? -1 : 1);
+      ctx.drawImage(this.pictures, v.cell % SHEET_COLUMNS * s, (v.cell / SHEET_COLUMNS | 0) * s, s, s, -s / 2, -s / 2, s, s);
+      ctx.restore();
+    }
+    if (v.ring) {
+      const w = Math.max(1, Math.round(s / 9));
+      ctx.strokeStyle = '#d00000';
+      ctx.lineWidth = w;
+      ctx.strokeRect(Math.round(v.x * s) + w / 2, Math.round((HEIGHT - 1 - v.y) * s) + w / 2, s - w, s - w);
+    }
+  }
+
+  burst(p) {
+    const { ctx, size: s } = this, t = p.age / 0.5, r = 0.25 * (1 - t) * s;
+    ctx.globalAlpha = t < 0.5 ? 1 : 2 - 2 * t;
+    for (const [dx, dy, tone] of p.dots) {
+      ctx.fillStyle = `rgb(255,${Math.round(203 + 52 * tone)},${Math.round(2 + 160 * tone)})`;
+      ctx.beginPath();
+      ctx.arc((p.x + 0.5 + dx * t) * s, (HEIGHT - 0.5 - p.y - dy * t) * s, r, 0, 7);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
+// One item's picture on a small canvas, for the help and the editor.
+export function drawIcon(canvas, sheet, name, size) {
+  const p = PICTURES[name], ctx = canvas.getContext('2d');
+  canvas.width = canvas.height = size;
+  ctx.imageSmoothingEnabled = false;
+  ctx.translate(size / 2, size / 2);
+  ctx.rotate(-((p.rot || 0) + KINDS[name].rot) * Math.PI / 180);
+  ctx.drawImage(sheet, p.cells[0] % SHEET_COLUMNS * 16, (p.cells[0] / SHEET_COLUMNS | 0) * 16, 16, 16, -size / 2, -size / 2, size, size);
+}
+
+// A whole level as it is before it starts: the editor and the pictures in the level list.
+export function drawLevel(ctx, sheet, level, size, only) {
+  ctx.imageSmoothingEnabled = size >= 16 ? false : true;
+  for (let y = 0; y < HEIGHT; y++) {
+    for (let x = 0; x < WIDTH; x++) {
+      if (only && (only.x !== x || only.y !== y)) continue;
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(x * size, y * size, size, size);
+      const kind = BY_CODE[level.rows[y][x]];
+      if (!kind) continue;
+      const p = PICTURES[kind.name], rot = (p.rot || 0) + kind.rot, c = p.cells[0];
+      ctx.save();
+      ctx.translate((x + 0.5) * size, (y + 0.5) * size);
+      if (rot) ctx.rotate(-rot * Math.PI / 180);
+      ctx.drawImage(sheet, c % SHEET_COLUMNS * 16, (c / SHEET_COLUMNS | 0) * 16, 16, 16, -size / 2, -size / 2, size, size);
+      ctx.restore();
+    }
+  }
+}

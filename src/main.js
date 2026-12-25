@@ -1,0 +1,357 @@
+import { World } from './engine/world.js';
+import { Keys } from './engine/keys.js';
+import { WIDTH, HEIGHT, parseLevel } from './engine/level.js';
+import { View, drawIcon } from './view/view.js';
+import { Clock, STEP } from './clock.js';
+import { Input } from './input.js';
+import * as sound from './sound.js';
+import { Store, readUnitySave } from './store.js';
+import { Account } from './account.js';
+import * as ui from './ui.js';
+import { h, button } from './ui.js';
+import { fromLink } from './share.js';
+import { showLevels, showSettings, showHelp, showAccount } from './screens.js';
+import { Editor } from './editor.js';
+
+const $ = id => document.getElementById(id);
+const touch = matchMedia('(pointer: coarse)');
+const calmer = matchMedia('(prefers-reduced-motion: reduce)');
+const app = { store: null, account: null, levels: {}, keys: [] };
+window.kye = app;
+
+const canvas = $('board'), clock = new Clock(), keys = new Keys(), input = new Input();
+let view = null, world = null, running = false, settle = 0, asked = 0;
+// What is being played. key: a built-in level; from: 'editor' or 'link' for the others, which keep no best time.
+let game = { key: null, level: null, from: '' };
+
+// ---- Loading -------------------------------------------------------------------------------------------------------
+
+const image = src => new Promise((ok, no) => {
+  const i = new Image();
+  i.onload = () => ok(i);
+  i.onerror = no;
+  i.src = src;
+});
+
+async function begin() {
+  ui.attachKeys();
+  ui.open($('menu'), { back: () => {} });
+  const ready = prepare();
+  $('menu').addEventListener('click', e => {
+    const go = e.target.closest('[data-go]');
+    if (go) ready.then(() => ACTIONS[go.dataset.go](), () => ui.note('The game could not be loaded. Check the connection and try again.'));
+  });
+  try { await ready; } catch (e) {
+    ui.note('The game could not be loaded. Check the connection and try again.');
+    return;
+  }
+  openLink();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  app.account.changed = accountChanged;
+  await app.account.load();
+  app.account.report('launch', { platform: 'Web', os: navigator.userAgent.slice(0, 200) });
+  signedIn();
+}
+
+async function prepare() {
+  const [sheet, text] = await Promise.all([
+    image(FILES.sprites),
+    fetch(FILES.levels).then(r => { if (!r.ok) throw new Error('levels'); return r.text(); }),
+  ]);
+  for (const part of text.split('\n=')) {
+    const end = part.indexOf('\n'), key = part.slice(0, end).replace(/^=/, '');
+    app.levels[key] = part.slice(end + 1);
+    app.keys.push(key);
+  }
+  app.sheet = sheet;
+  app.store = new Store(app.keys);
+  app.account = new Account(app.store);
+  view = new View(canvas, sheet);
+  drawIcon($('diamonds').firstElementChild, sheet, 'diamond', 32);
+  input.setKeys(app.store.settings.keys);
+  input.attach(canvas);
+  input.attachPad($('pad'));
+  wire();
+  if (!app.store.imported) await importOld();
+  load(app.store.last ? app.store.last.key : app.keys[0]);
+  applySettings();
+}
+
+// Once: what was saved here by the version of the game that was at this address before.
+async function importOld() {
+  const old = await readUnitySave().catch(() => null), store = app.store;
+  if (old) {
+    const some = store.merge(old.best);
+    if (!store.last && store.known.has(old.last)) store.last = { key: old.last, at: 0 };
+    if (old.pid) store.pid = old.pid;
+    if (some) ui.note('Your progress was taken over.');
+  }
+  store.imported = true;
+  store.save();
+}
+
+function openLink() {
+  const m = /^#level=([\w-]+)$/.exec(location.hash);
+  if (!m) return;
+  history.replaceState(null, '', location.pathname);
+  const level = fromLink(m[1]);
+  if (level) play(level, 'link');
+  else ui.note('This link does not hold a level.');
+}
+
+function signedIn() {
+  const m = /^#signin=(\w+)$/.exec(location.hash);
+  if (!m) return;
+  history.replaceState(null, '', location.pathname);
+  ui.note({
+    ok: app.account.user ? 'Signed in. Your progress is saved to your account.' : 'Signed in.',
+    cancelled: 'Sign-in was cancelled.',
+    taken: 'That account already belongs to another player here.',
+  }[m[1]] || 'Sign-in did not work. Please try again.');
+}
+
+function accountChanged() {
+  const { account } = app, b = $('account-button');
+  b.hidden = !account.reached || !(account.user || account.providers.length);
+  b.textContent = account.user ? account.user.name : 'Sign in to save your progress';
+  if (app.onAccount) app.onAccount();
+}
+
+// ---- Levels -------------------------------------------------------------------------------------------------------
+
+const levelOf = key => parseLevel(app.levels[key]);
+
+function load(key) { start({ key, level: levelOf(key), from: '' }); }
+
+function start(next) {
+  game = next;
+  world = new World(game.level);
+  view.start();
+  input.release();
+  clock.reset();
+  $('level-name').textContent = game.level.name;
+  $('level-hint').textContent = game.level.hint;
+  $('board').setAttribute('aria-label', 'Level ' + game.level.name);
+  bar(true);
+  settle = 0;
+  wake();
+}
+
+function playKey(key) {
+  app.store.played(key);
+  app.account.later();
+  ui.closeAll();
+  load(key);
+  app.account.report('level_started', { level: game.level.name });
+  resume();
+}
+
+function play(level, from) {
+  ui.closeAll();
+  start({ key: null, level, from });
+  resume();
+}
+
+function restart() {
+  app.account.report('level_restarted', { level: game.level.name });
+  ui.closeAll();
+  start(game);
+  resume();
+}
+
+function neighbour(step) {
+  const n = app.keys.indexOf(game.key);
+  return n < 0 ? null : app.keys[n + step] || null;
+}
+
+function go(step) {
+  if (!game.key) return;
+  const key = neighbour(step);
+  if (!key) return ui.note(step > 0 ? 'This is the last level.' : 'This is the first level.');
+  if (!app.store.unlocked(key)) return ui.note('Finish this level to open the next one.');
+  playKey(key);
+}
+
+const ACTIONS = {
+  play: () => playKey(game.key),
+  random() {
+    const open = app.keys.filter(k => app.store.unlocked(k)), key = open[Math.floor(Math.random() * open.length)];
+    app.account.report('random_level', { level: levelOf(key).name });
+    playKey(key);
+  },
+  levels: () => showLevels(app),
+  editor: () => app.editor.open(),
+  settings: () => showSettings(app),
+  help: () => showHelp(app),
+  account: () => showAccount(app),
+};
+
+Object.assign(app, { playKey, play, levelOf, applySettings, input, edit: key => app.editor.open(levelOf(key)), toMenu });
+app.editor = new Editor(app);
+
+// ---- The bar ------------------------------------------------------------------------------------------------------
+
+let shown = {};
+function bar(force) {
+  if (force || shown.diamonds !== world.diamonds) $('diamond-count').textContent = shown.diamonds = world.diamonds;
+  if (force || shown.lives !== world.lives) {
+    shown.lives = world.lives;
+    [...$('lives').children].forEach((e, n) => e.classList.toggle('lost', n >= world.lives));
+    $('lives').setAttribute('aria-label', world.lives + (world.lives === 1 ? ' life' : ' lives'));
+  }
+}
+
+// ---- Playing ------------------------------------------------------------------------------------------------------
+
+function resume() {
+  if (world.state !== 'playing') return;
+  ui.closeAll();
+  running = true;
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  input.release();
+  clock.reset();
+  sound.wake();
+  wake();
+}
+
+function pause() {
+  if (!running) return;
+  stop();
+  const s = h('section', { id: 'pause', class: 'screen center', role: 'dialog', 'aria-label': 'Paused' },
+    h('h2', {}, game.level.name || 'Paused'), h('p', {}, game.level.hint),
+    h('div', { class: 'stack' },
+      button('Resume', 'green', resume, { 'data-first': true }),
+      button('Restart', 'orange', restart),
+      game.key && h('div', { class: 'pair' }, button('Previous', 'blue', () => go(-1), { disabled: !neighbour(-1) }), button('Next', 'blue', () => go(1), { disabled: !neighbour(1) || !app.store.unlocked(neighbour(1)) })),
+      game.from === 'editor' ? button('Back to the editor', 'yellow', () => app.editor.back()) : button('Levels', 'blue', () => showLevels(app)),
+      button('Settings', 'pink', () => showSettings(app)),
+      button('Main menu', 'grey', toMenu)));
+  ui.open(s, { back: resume });
+}
+
+function stop() {
+  running = false;
+  settle = 0.6; // lets the pictures arrive
+  input.release();
+  wake();
+}
+
+function toMenu() {
+  ui.closeAll();
+  if (game.from) load(app.store.last ? app.store.last.key : app.keys[0]);
+  else if (world.state !== 'playing') start(game);
+  ui.open($('menu'), { back: () => {} });
+}
+
+function ended() {
+  stop();
+  const won = world.state === 'complete', next = won && neighbour(1), name = game.level.name;
+  let line = won ? game.level.message : world.reason, times = null;
+  if (won) {
+    sound.play('complete');
+    const ms = Math.max(1, Math.round(world.elapsed * STEP * 1000));
+    if (game.key) {
+      const before = app.store.best[game.key], better = app.store.finish(game.key, ms);
+      app.account.later();
+      times = `Time ${ui.time(ms)}` + (better ? (before ? ', a new best time!' : '') : `, best ${ui.time(before)}`);
+    } else times = `Time ${ui.time(ms)}`;
+  }
+  if (game.from !== 'editor') app.account.report(won ? 'level_complete' : 'level_failed', { level: name });
+  const last = won && game.key && !next;
+  const s = h('section', { id: won ? 'complete' : 'failed', class: 'screen center', role: 'dialog', 'aria-label': won ? 'Level complete' : 'Level failed' },
+    h('h2', {}, won ? 'Level complete' : 'Level failed'), h('p', {}, line || ''), times && h('p', { class: 'time' }, times), last && h('p', {}, 'That was the last level.'),
+    h('div', { class: 'stack' },
+      game.from === 'editor' && button('Back to the editor', 'yellow', () => app.editor.back(), { 'data-first': true }),
+      next && button('Next level', 'green', () => playKey(next), { 'data-first': true }),
+      button(won ? 'Play again' : 'Try again', won ? 'orange' : 'green', restart, { 'data-first': !next && game.from !== 'editor' }),
+      game.from !== 'editor' && button('Levels', 'blue', () => showLevels(app)),
+      button('Main menu', 'grey', toMenu)));
+  // Escape or a key that is still held from the game must not skip it at once.
+  ui.open(s, { back: toMenu });
+}
+
+const SOUNDS = { diamond: 'diamond', pop: 'pop', death: 'death', blackhole: 'blackhole', boom: 'boom', kill: 'kill' };
+
+function events(list) {
+  for (const [what, x, y] of list) {
+    if (SOUNDS[what]) sound.play(SOUNDS[what]);
+    else if (what === 'effect') view.spark(x, y);
+    else if (what === 'ghost') view.ghost(x, y);
+  }
+}
+
+// Asks for one more frame. Nothing runs while nothing moves.
+function wake() { if (!asked && view) asked = requestAnimationFrame(frame); }
+
+function frame(now) {
+  asked = 0;
+  const { dt, steps } = clock.frame(now);
+  if (running) {
+    input.poll(now);
+    for (let n = 0; n < steps && running; n++) {
+      const { held, pressed, pointer } = input.take();
+      keys.frame(held, pressed);
+      world.step({ x: keys.x, y: keys.y, down: keys.down, pointer });
+      if (world.events.length) events(world.events);
+      if (world.state !== 'playing') { ended(); break; }
+    }
+    bar(false);
+  }
+  const moving = running || settle > 0;
+  if (!running) settle -= dt;
+  view.draw(world, moving ? dt : 0);
+  if (moving) wake();
+}
+
+// ---- Size ---------------------------------------------------------------------------------------------------------
+
+function resize() {
+  if (!view) return;
+  const wide = innerWidth > innerHeight, pad = $('pad'), want = app.store.settings.pad || 'touch';
+  pad.hidden = !(want === 'always' || (want === 'touch' && touch.matches));
+  document.body.classList.toggle('wide', wide);
+  const r = $('stage').getBoundingClientRect(), ratio = window.devicePixelRatio || 1;
+  const cell = Math.max(6, Math.floor(Math.min(r.width * ratio / WIDTH, r.height * ratio / HEIGHT)));
+  view.resize(Math.min(cell, 128), ratio);
+  wake();
+}
+
+input.toCell = (x, y) => {
+  const r = canvas.getBoundingClientRect();
+  return { x: Math.floor((x - r.left) / r.width * WIDTH), y: HEIGHT - 1 - Math.floor((y - r.top) / r.height * HEIGHT) };
+};
+
+function applySettings() {
+  const s = app.store.settings;
+  sound.setVolume(s.volume === undefined ? 0.8 : s.volume);
+  view.marks = !!s.marks;
+  view.calm = s.motion === 'less' || (s.motion !== 'full' && calmer.matches);
+  view.all = true;
+  input.setKeys(s.keys);
+  resize();
+}
+
+function wire() {
+  input.playing = () => running;
+  input.onButton = b => ({ pause, restart, next: () => go(1), previous: () => go(-1) }[b]());
+  input.onMenu = way => { document.body.classList.add('pointed'); if (!app.editor.steer(way)) ui.steer(way); };
+  // Controllers send no events, so menus ask now and then, and only if there is one.
+  let timer = 0;
+  input.onPads = () => {
+    clearInterval(timer);
+    if (input.pads) timer = setInterval(() => { if (!running && !document.hidden) input.poll(performance.now()); }, 33);
+  };
+  $('menu-button').addEventListener('click', () => (running ? pause() : 0));
+  addEventListener('pointerdown', () => { document.body.classList.remove('pointed'); sound.wake(); }, true);
+  addEventListener('keydown', () => sound.wake(), true);
+  addEventListener('resize', resize);
+  touch.addEventListener && touch.addEventListener('change', resize);
+  calmer.addEventListener && calmer.addEventListener('change', applySettings);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { pause(); sound.rest(); } else { clock.reset(); wake(); }
+  });
+  addEventListener('hashchange', openLink);
+  addEventListener('online', () => app.account.load());
+}
+
+begin();

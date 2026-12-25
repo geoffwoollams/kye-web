@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kye</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Kye, the puzzle game from 1992: collect every diamond, push the blocks and stay away from the monsters.">
+<meta name="theme-color" content="#c0c0c0">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<!--assets-->
+</head>
+<body>
+<div id="game">
+  <header id="bar">
+    <button id="menu-button" type="button" aria-label="Menu"><i></i><i></i><i></i></button>
+    <div id="title"><h1 id="level-name"></h1><p id="level-hint"></p></div>
+    <div id="diamonds" aria-label="Diamonds left"><canvas width="32" height="32" aria-hidden="true"></canvas><b id="diamond-count">0</b></div>
+    <div id="lives" role="img" aria-label="Lives"><i></i><i></i><i></i></div>
+  </header>
+  <main id="stage"><canvas id="board" width="480" height="320" tabindex="-1" aria-label="The board"></canvas></main>
+  <div id="pad" hidden><i></i><i></i><i></i><i></i></div>
+</div>
+<section id="menu" class="screen">
+  <div class="kye" aria-hidden="true"></div>
+  <nav class="tiles">
+    <button type="button" data-go="play" class="green" data-first>Play</button>
+    <button type="button" data-go="random" class="orange">Random</button>
+    <button type="button" data-go="editor" class="yellow">Editor</button>
+    <button type="button" data-go="levels" class="blue">Levels</button>
+    <button type="button" data-go="settings" class="pink">Settings</button>
+    <button type="button" data-go="help" class="purple">Help</button>
+  </nav>
+  <button type="button" id="account-button" class="plain" data-go="account" hidden></button>
+</section>
+<div id="screens"></div>
+<div id="note" role="status" aria-live="polite"></div>
+<noscript><p>Kye needs JavaScript.</p></noscript>
+</body>
+</html>

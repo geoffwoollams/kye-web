@@ -1,0 +1,237 @@
+import * as ui from './ui.js';
+import { h, button } from './ui.js';
+import { drawIcon } from './view/view.js';
+import { DEFAULT_KEYS } from './input.js';
+import { NAMES } from './account.js';
+import * as share from './share.js';
+import * as sound from './sound.js';
+
+// ---- The list of levels -------------------------------------------------------------------------------------------
+
+export function showLevels(app) {
+  const { store, keys } = app, list = h('div', { class: 'inner' });
+  const rows = keys.map((key, n) => {
+    const text = app.levels[key], a = text.indexOf('\n'), title = text.slice(0, a), hint = text.slice(a + 1, text.indexOf('\n', a + 1));
+    const open = store.unlocked(key), best = store.best[key];
+    const row = h('div', { class: 'level' + (open ? '' : ' locked') },
+      h('button', { type: 'button', 'aria-disabled': open ? null : 'true', onclick: () => (open ? app.playKey(key) : ui.note('Finish the level before this one to open it.')) },
+        h('span', { class: 'n' }, String(n + 1)),
+        h('span', { class: 't' }, h('b', {}, title), h('span', {}, hint)),
+        h('span', { class: 'time' }, best ? ui.time(best) : open ? '' : h('span', { role: 'img', 'aria-label': 'Locked' }, '🔒'))),
+      open && button('Edit', 'yellow', () => app.edit(key), { 'aria-label': 'Edit ' + title }));
+    return { row, find: `${n + 1} ${title} ${hint}`.toLowerCase(), key };
+  });
+  list.append(...rows.map(r => r.row));
+  const none = h('p', { hidden: true }, 'No level found.');
+  list.append(none);
+  const search = h('input', { class: 'search', type: 'search', placeholder: 'Search', 'aria-label': 'Search levels', autocomplete: 'off', oninput() {
+    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let any = false;
+    for (const r of rows) {
+      const show = words.every(w => r.find.includes(w));
+      r.row.hidden = !show;
+      any = any || show;
+    }
+    none.hidden = any;
+  } });
+  const done = keys.filter(k => store.best[k]).length;
+  const s = ui.screen('levels', 'Levels', { right: h('span', {}, `${done} / ${keys.length}`) },
+    h('div', { class: 'top' }, search, button('Open', 'yellow', () => openAny(app), { 'aria-label': 'Open a level file or text', class: 'b yellow' })),
+    h('div', { class: 'scroll' }, list));
+  const at = Math.max(0, keys.indexOf(store.last ? store.last.key : ''));
+  ui.open(s, { first: rows[at].row.firstElementChild });
+  rows[at].row.scrollIntoView({ block: 'center' });
+}
+
+export function pickFile(accept) {
+  return new Promise(resolve => {
+    const f = h('input', { type: 'file', accept, onchange: () => resolve(f.files[0] || null) });
+    f.click();
+  });
+}
+
+// A .kye file or K64 text from somewhere else. then: what happens with the level that was chosen.
+export function openAny(app, then = level => app.play(level, 'link')) {
+  const text = h('input', { type: 'text', placeholder: 'K64_…_K64', autocomplete: 'off', spellcheck: false });
+  const go = levels => {
+    if (!levels.length) return ui.note('No level was found in it.');
+    ui.close();
+    if (levels.length === 1) return then(levels[0]);
+    const s = ui.screen('file', `${levels.length} levels`, {}, h('div', { class: 'scroll' }, h('div', { class: 'inner' }, levels.map((l, n) =>
+      h('div', { class: 'level' }, h('button', { type: 'button', onclick: () => { ui.close(); then(l); } }, h('span', { class: 'n' }, String(n + 1)), h('span', { class: 't' }, h('b', {}, l.name || 'No name'), h('span', {}, l.hint))))))));
+    return ui.open(s);
+  };
+  ui.open(h('section', { class: 'screen center', role: 'dialog', 'aria-label': 'Open a level' }, h('div', { class: 'box' },
+    h('h3', {}, 'Open a level'),
+    h('label', { class: 'field' }, 'Paste a level (K64) or a link to one', text),
+    h('div', { class: 'buttons' },
+      button('Open', 'green', () => {
+        const m = /#level=([\w-]+)/.exec(text.value), level = m ? share.fromLink(m[1]) : share.fromK64(text.value);
+        go(level ? [level] : []);
+      }),
+      button('Choose a .kye file', 'yellow', async () => {
+        const f = await pickFile('.kye,text/plain');
+        if (f) go(f.size > 5e6 ? [] : share.fromFile(new Uint8Array(await f.arrayBuffer())));
+      }, { 'data-first': true }),
+      button('Cancel', 'grey', ui.close)))), { over: true });
+}
+
+// ---- Settings -----------------------------------------------------------------------------------------------------
+
+const ACTION_NAMES = { up: 'Up', down: 'Down', left: 'Left', right: 'Right', restart: 'Restart', next: 'Next level', previous: 'Previous level', pause: 'Menu' };
+const keyName = code => ({ ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Escape: 'Esc' }[code] || code.replace(/^Key|^Digit/, '').replace('Numpad', 'Num '));
+
+let install = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); install = e; });
+
+export function showSettings(app) {
+  const s = app.store.settings;
+  const set = (name, value) => {
+    s[name] = value;
+    app.store.save();
+    app.applySettings();
+  };
+  const row = (title, small, control) => h('label', { class: 'row' }, h('span', {}, title, small && h('small', {}, small)), control);
+  const choose = (name, now, options) => h('select', { onchange: e => set(name, e.target.value) }, options.map(([v, t]) => h('option', { value: v, selected: v === now }, t)));
+
+  const keyRows = h('div', {});
+  const drawKeys = () => {
+    keyRows.replaceChildren(...Object.keys(DEFAULT_KEYS).map(action => {
+      const codes = (s.keys && s.keys[action]) || DEFAULT_KEYS[action];
+      const b = button(codes.map(keyName).join('  ') || 'None', 'grey', () => {
+        b.textContent = 'Press a key';
+        const end = () => { removeEventListener('keydown', got, true); b.removeEventListener('blur', end); drawKeys(); keyRows.querySelector(`[data-action=${action}]`).focus(); };
+        const got = e => {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (e.repeat) return;
+          const all = {};
+          for (const a in DEFAULT_KEYS) all[a] = ((s.keys && s.keys[a]) || DEFAULT_KEYS[a]).filter(c => c !== e.code);
+          all[action] = [e.code];
+          set('keys', all);
+          end();
+        };
+        addEventListener('keydown', got, true);
+        b.addEventListener('blur', end);
+      }, { 'data-action': action });
+      return h('div', { class: 'row' }, h('span', {}, ACTION_NAMES[action]), b);
+    }));
+  };
+  drawKeys();
+
+  const full = document.documentElement.requestFullscreen;
+  const body = h('div', { class: 'inner' },
+    row('Sound', '', h('input', { type: 'range', min: 0, max: 100, step: 5, value: Math.round((s.volume === undefined ? 0.8 : s.volume) * 100), oninput: e => { set('volume', e.target.value / 100); sound.wake(); sound.play('diamond'); } })),
+    row('Buttons on the screen', 'Swiping always works too.', choose('pad', s.pad || 'touch', [['touch', 'On touch screens'], ['always', 'Always'], ['never', 'Never']])),
+    row('Mark dangers', 'A red frame around every monster.', h('input', { type: 'checkbox', checked: !!s.marks, onchange: e => set('marks', e.target.checked) })),
+    row('Movement', 'Fewer effects and nothing that spins or flips.', choose('motion', s.motion || 'system', [['system', 'Like this device'], ['full', 'All'], ['less', 'Less']])),
+    h('div', { class: 'buttons' },
+      full && button('Full screen', 'blue', () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})),
+      install && button('Install the game', 'green', () => { install.prompt(); install = null; })),
+    h('h3', {}, 'Keys'), keyRows,
+    button('Standard keys', 'grey', () => { set('keys', undefined); drawKeys(); }),
+    h('h3', {}, 'Progress'),
+    h('p', { class: 'soft' }, 'Best times are kept in this browser' + (app.account.user ? ' and in your account.' : '.')),
+    !app.account.user && button('Erase progress', 'orange', async () => {
+      if (await ui.ask('Erase progress?', 'All best times on this device are erased and the levels are locked again.', [['Keep', 'green', false], ['Erase', 'orange', true]])) {
+        app.store.clear();
+        ui.note('Progress erased.');
+      }
+    }));
+  ui.open(ui.screen('settings', 'Settings', {}, h('div', { class: 'scroll' }, body)));
+}
+
+// ---- Help ---------------------------------------------------------------------------------------------------------
+
+const HELP = [
+  ['kye', 'Kye', 'You are Kye. Move around the level to collect diamonds. You can push some objects to find a way.'],
+  ['diamond', 'Diamond', 'Collect all diamonds to complete the level.'],
+  ['earth', 'Earth', 'A basic block which disappears when Kye steps on it.'],
+  ['blocksquare', 'Square block', 'A basic block which can be moved.'],
+  ['blockrocky', 'Round block', 'A round block which can be moved and lets some other objects slide past.'],
+  ['sliderup', 'Slider', 'Moves forward into empty space.'],
+  ['stickerlr', 'Sticker', 'Can be moved. Pulls other items toward it and holds them in place.'],
+  ['bouncerup', 'Bouncer', 'Moves forward and turns around when it hits another object.'],
+  ['rockyup', 'Rocky', 'Moves forward and can slide past round objects.'],
+  ['clocker', 'Clocker', 'Clockers and anti-clockers turn the objects which hit them.'],
+  ['autoslider', 'Auto slider', 'Makes sliders.'],
+  ['autorocky', 'Auto rocky', 'Makes rockies.'],
+  ['blackhole', 'Black hole', 'Eats objects which move into it.'],
+  ['timer9', 'Timer', 'Counts down to zero, then disappears.'],
+  ['doorlr', 'Door', 'Can only be passed in one direction. Careful!'],
+  ['twister', 'Twister', '[REDACTED]'],
+  ['gnasher', 'Gnasher', '[REDACTED]'],
+  ['blob', 'Blob', '[REDACTED]'],
+  ['virus', 'Virus', '[REDACTED]'],
+  ['spike', 'Spike', '[REDACTED]'],
+  ['tracker', 'Tracker', 'A smart monster which hunts Kye.'],
+  ['guard', 'Guard', 'A monster which moves along walls.'],
+  ['wall5', 'Wall', 'A wall. Some objects slide past its round corners.'],
+  ['sploder', 'Sploder', 'Can be touched 5 times before it explodes and destroys what is near.'],
+];
+
+export function showHelp(app) {
+  const link = (text, href) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
+  const body = h('div', { class: 'inner' },
+    h('p', {}, 'Collect every diamond. Monsters catch Kye when they are next to it, and there are three lives. A finished level opens the next one.'),
+    h('h3', {}, 'Controls'),
+    h('p', {}, 'Keyboard: arrow keys, WASD or the number pad. R restarts, N and P go to the next and the previous level, Esc opens the menu.'),
+    h('p', {}, 'Mouse: a click is one step that way. The right button makes Kye follow the pointer, or stop.'),
+    h('p', {}, 'Touch: swipe and hold to keep moving, change direction without lifting the finger, tap for one step, or use the buttons on the screen.'),
+    h('p', {}, 'Controller: the stick or the direction pad. Start opens the menu, Y restarts.'),
+    h('h3', {}, 'Things'),
+    HELP.map(([name, title, text]) => {
+      const c = h('canvas', { 'aria-hidden': 'true' });
+      drawIcon(c, app.sheet, name, 48);
+      return h('div', { class: 'thing' }, c, h('div', {}, h('b', {}, title), text));
+    }),
+    h('h3', {}, 'About'),
+    h('p', {}, 'Kye was created by Colin Garbutt in 1992. The levels are by Colin Garbutt and the players who have made and shared them since; their names are in the levels.'),
+    h('p', {}, `Kye for the web ${VERSION}. Copyright (C) 2026 Geoff Woollams. This program comes with absolutely no warranty. It is free software under the GNU General Public License, version 3 or later, and you are welcome to share it under its conditions: `, link('licence', 'legal/LICENSE.txt'), ', ', link('notice', 'legal/NOTICE.txt'), ', ', link('parts by others', 'legal/THIRD-PARTY.txt'), ', ', link('source code', 'https://github.com/geoffwoollams/kye-web'), '.'),
+    h('p', {}, 'Based on Kye by Geoff Woollams, https://github.com/geoffwoollams/Kye'),
+    h('p', {}, 'Based on kye-web by Geoff Woollams, https://github.com/geoffwoollams/kye-web'));
+  ui.open(ui.screen('help', 'Help', {}, h('div', { class: 'scroll', tabindex: 0 }, body)));
+}
+
+// ---- Account ------------------------------------------------------------------------------------------------------
+
+export function showAccount(app) {
+  const { account, store } = app, body = h('div', { class: 'inner' });
+  const tried = async (work, good) => {
+    try {
+      const r = await work();
+      ui.note(r === false ? 'The server could not be reached. Nothing was changed.' : good);
+    } catch (e) { ui.note('That did not work. Please try again.'); }
+  };
+  const draw = () => {
+    const { user, providers } = account, had = document.activeElement && body.contains(document.activeElement);
+    const parts = [];
+    if (!user) {
+      parts.push(h('p', {}, 'Sign in to keep your progress in an account and continue on another device. What you have finished here is added to it.'),
+        h('div', { class: 'stack' }, providers.map((p, n) => button('Sign in with ' + NAMES[p], ['blue', 'yellow', 'purple'][n], () => account.signIn(p), { 'data-first': n === 0 }))),
+        h('p', { class: 'soft' }, 'Only your name there and your best times are kept. Your email address is not asked for.'));
+    } else {
+      parts.push(h('p', {}, `Signed in as ${user.name}. ${Object.keys(store.best).length} of ${store.keys.length} levels finished.`),
+        h('div', { class: 'buttons' }, button('Save now', 'green', () => tried(() => account.sync(), 'Everything is saved.')), button('Sign out', 'grey', () => tried(() => account.signOut(false), 'Signed out. Your progress is in your account.')),
+          button('Sign out everywhere', 'grey', () => tried(() => account.signOut(true), 'Signed out on every device.'))),
+        h('h3', {}, 'Ways to sign in'));
+      for (const p of Object.keys(NAMES)) {
+        const has = user.providers.includes(p);
+        if (!has && !providers.includes(p)) continue;
+        parts.push(h('div', { class: 'row' }, h('span', {}, NAMES[p]), has
+          ? button('Remove', 'grey', () => tried(() => account.unlink(p), NAMES[p] + ' was removed.'), { disabled: user.providers.length < 2 })
+          : button('Add', 'blue', () => account.signIn(p, true))));
+      }
+      parts.push(h('h3', {}, 'Your data'), h('div', { class: 'buttons' },
+        h('a', { class: 'b blue', href: 'api/export.php', download: 'kye.json' }, 'Download'),
+        button('Delete the account', 'orange', async () => {
+          if (await ui.ask('Delete the account?', 'The account and the progress saved in it are deleted at once. The progress on this device stays.', [['Keep', 'green', false], ['Delete', 'orange', true]])) tried(() => account.remove(), 'The account was deleted.');
+        })));
+    }
+    body.replaceChildren(...parts);
+    if (had) { const b = body.querySelector('button'); if (b) b.focus(); }
+  };
+  draw();
+  app.onAccount = draw;
+  ui.open(ui.screen('account', 'Account', {}, h('div', { class: 'scroll' }, body)), { back: () => { app.onAccount = null; ui.close(); }, first: body.querySelector('button') });
+}

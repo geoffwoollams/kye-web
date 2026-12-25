@@ -158,6 +158,18 @@ final class Browser
     }
 }
 
+/** The player of an answer without the id, which has to be there and to stay the same for a name. */
+function who(array $session): ?array
+{
+    static $ids = [];
+    $user = $session['user'] ?? null;
+    if ($user === null || !preg_match('/^[\w-]{22}$/D', $user['id'] ?? '') || ($ids[$user['id']] ??= $user['name']) === '') {
+        return null;
+    }
+    unset($user['id']);
+    return $user;
+}
+
 function ending(Answer $a): string
 {
     $to = $a->header('location') ?? '';
@@ -230,6 +242,10 @@ check('a guest gets no cookie', !isset($a->headers['set-cookie']));
 check('headers of an answer', $a->header('cache-control') === 'no-store' && $a->header('x-content-type-options') === 'nosniff'
     && str_starts_with((string) $a->header('content-security-policy'), "default-src 'none'") && $a->header('referrer-policy') === 'no-referrer'
     && $a->header('content-type') === 'application/json' && $a->header('x-powered-by') === null && $a->header('strict-transport-security') !== null, $a->headers);
+foreach (['login.php?provider=x', 'login.php?provider=google&link=1'] as $path) {
+    $a = $b->get($path, ['Accept: text/html,*/*']);
+    check("a link that fails leads to the game: $path", ending($a) === 'failed', $a);
+}
 $value = 'v1.' . str_repeat('aB-_', 900);
 $line = (string) $b->get('session.php', ["Cookie: other=1; kye_p=$value; more=2"])->cookie('kye_p');
 check('the progress cookie comes back unchanged', str_starts_with($line, "kye_p=$value;"), $line);
@@ -256,7 +272,7 @@ foreach (['google', 'microsoft', 'discord'] as $provider) {
         && stripos($line, '; samesite=lax') && stripos($line, '; path=/game/;') && stripos($line, '; max-age=15552000'), $line);
     check("$provider: the sign-in cookie is gone", !isset($b->cookies[O]));
     $s = $b->session();
-    check("$provider: name and provider", $s['user'] === ['name' => "Name of first-$provider", 'providers' => [$provider]] && is_string($s['csrf']), $s);
+    check("$provider: name and provider", who($s) === ['name' => "Name of first-$provider", 'providers' => [$provider]] && is_string($s['csrf']), $s);
     check("$provider: the token itself is not stored", number('SELECT COUNT(*) FROM sessions WHERE token_hash = ?', [hash('sha256', $b->cookies[S][0], true)]) === 1);
     check("$provider: the same state again", ending($b->request('GET', $back)) === 'failed');
 }
@@ -487,7 +503,7 @@ sql("UPDATE identities SET created_at = created_at - 10 WHERE subject = 'linker'
 $before = $b->cookies[S][0];
 check('link another provider', $b->signIn('discord', 'linker-d', '', true) === 'ok');
 $s = $b->session();
-check('both are there, the name stays', $s['user'] === ['name' => 'Name of linker', 'providers' => ['google', 'discord']], $s);
+check('both are there, the name stays', who($s) === ['name' => 'Name of linker', 'providers' => ['google', 'discord']], $s);
 check('linking also renews the session', $b->cookies[S][0] !== $before);
 $c = new Browser();
 $c->signIn('discord', 'linker-d');
@@ -509,7 +525,7 @@ check('somebody else in between', ending($c->request('GET', $back)) === 'failed'
 $b->session();
 check('unlink one that is not linked', is_error($b->post('unlink.php', ['provider' => 'microsoft']), 404, 'not-linked'));
 check('unlink an unknown one', is_error($b->post('unlink.php', ['provider' => 'x']), 400, 'provider'));
-check('unlink one', $b->post('unlink.php', ['provider' => 'google'])->json() === ['ok' => true] && $b->session()['user'] === ['name' => 'Name of linker-d', 'providers' => ['discord']]);
+check('unlink one', $b->post('unlink.php', ['provider' => 'google'])->json() === ['ok' => true] && who($b->session()) === ['name' => 'Name of linker-d', 'providers' => ['discord']]);
 check('never the last one', is_error($b->post('unlink.php', ['provider' => 'discord']), 409, 'last-provider'));
 
 echo "# Export, logout, delete\n";

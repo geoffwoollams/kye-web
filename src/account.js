@@ -26,10 +26,18 @@ export class Account {
       this.csrf = s.csrf || null;
       this.events = typeof s.events === 'string' ? s.events : '';
       this.reached = true;
-      this.store.save(); // the answer brought the cookie back as it was when it was asked
+      // The answer brought the cookie back as it was when it was asked.
+      if (this.store.bake()) this.later();
     } catch (e) { this.reached = false; }
     this.changed();
     if (this.user) await this.sync();
+  }
+
+  // Whose progress is on this device? Somebody else's is not mixed into this account.
+  own() {
+    const { store, user } = this;
+    if (store.owner && store.owner !== user.id) store.clear();
+    if (store.owner !== user.id) store.change(() => { store.owner = user.id; });
   }
 
   signIn(provider, link) { location.href = `${API}login.php?provider=${provider}${link ? '&link=1' : ''}`; }
@@ -41,11 +49,11 @@ export class Account {
     });
     if ((r.status === 401 || r.status === 403) && again) {
       // Another tab may have signed in or out.
-      const s = await (await fetch(API + 'session.php', { credentials: 'same-origin', cache: 'no-store' })).json();
+      const s = await (await fetch(API + 'session.php', { credentials: 'same-origin', cache: 'no-store' })).json(), before = this.user;
       this.user = s.user || null;
       this.csrf = s.csrf || null;
       this.changed();
-      if (this.user) return this.post(name, body, false);
+      if (this.user && before && this.user.id === before.id) return this.post(name, body, false);
     }
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'http ' + r.status);
     return r.json();
@@ -61,11 +69,14 @@ export class Account {
       try {
         do {
           this.more = false;
+          this.own();
           const { best, last } = this.store;
           const r = await this.post('sync', { levels: best, last: last && last.at ? last : null });
-          this.store.merge(r.levels);
-          if (r.last && this.store.known.has(r.last.key) && (!last || r.last.at > last.at)) this.store.last = r.last;
-          this.store.save();
+          this.store.change(() => {
+            const now = this.store.last;
+            this.store.merge(r.levels);
+            if (r.last && this.store.known.has(r.last.key) && (!now || r.last.at > now.at)) this.store.last = r.last;
+          });
           ok = true;
         } while (this.more);
       } catch (e) { ok = false; }
@@ -77,9 +88,10 @@ export class Account {
   }
 
   later() {
-    if (!this.user) return;
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.sync(), 1500);
+    if (this.user) this.timer = setTimeout(() => this.sync(), 1500);
+    // A browser may keep a cookie longer if the server has sent it.
+    else if (this.reached) this.timer = setTimeout(() => this.load(), 4000);
   }
 
   // Afterwards this device starts from the beginning; the account keeps the progress.
@@ -93,6 +105,7 @@ export class Account {
   async remove() {
     await this.post('delete', { confirm: 'delete' });
     this.user = null; // progress stays on this device
+    this.store.change(() => { this.store.owner = ''; });
     this.csrf = null;
     this.changed();
   }

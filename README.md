@@ -27,6 +27,10 @@ The keys can be changed in the settings. There you also find the sound volume, a
 
 In the editor, P plays the level, Page Up and Page Down or the mouse wheel change the item, the right button removes one, and Ctrl+Z takes back the last change.
 
+## Your data
+
+Without signing in, everything stays in your browser. With an account the server keeps your name and number at Google, Microsoft or Discord, your best times and the last level; you can download or delete all of it in the game. A site can also switch on an event log: then the game reports when it is started and when a level is started, finished or lost, with a random number for the browser and the kind of browser.
+
 ## Thanks
 
 To Colin Garbutt, who created Kye, and to everyone who has made and shared levels since. Their names and messages are kept in the levels.

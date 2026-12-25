@@ -22,7 +22,7 @@ window.kye = app;
 const canvas = $('board'), clock = new Clock(), keys = new Keys(), input = new Input();
 let view = null, world = null, running = false, settle = 0, asked = 0;
 // What is being played. key: a built-in level; from: 'editor' or 'link' for the others, which keep no best time.
-let game = { key: null, level: null, from: '' };
+let game = { key: null, level: null, from: '' }, played = false;
 
 // ---- Loading -------------------------------------------------------------------------------------------------------
 
@@ -36,21 +36,21 @@ const image = src => new Promise((ok, no) => {
 async function begin() {
   ui.attachKeys();
   ui.open($('menu'), { back: () => {} });
-  const ready = prepare();
+  let ready = prepare(), broken = false;
+  const trouble = () => { broken = true; ui.note('The game could not be loaded. Check the connection and try again.'); };
   $('menu').addEventListener('click', e => {
     const go = e.target.closest('[data-go]');
-    if (go) ready.then(() => ACTIONS[go.dataset.go](), () => ui.note('The game could not be loaded. Check the connection and try again.'));
+    if (!go) return;
+    if (broken) location.reload();
+    else ready.then(() => ACTIONS[go.dataset.go](), () => {});
   });
-  try { await ready; } catch (e) {
-    ui.note('The game could not be loaded. Check the connection and try again.');
-    return;
-  }
+  try { await ready; } catch (e) { return trouble(); }
   openLink();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   app.account.changed = accountChanged;
   await app.account.load();
   app.account.report('launch', { platform: 'Web', os: navigator.userAgent.slice(0, 200) });
-  signedIn();
+  return signedIn();
 }
 
 async function prepare() {
@@ -79,15 +79,16 @@ async function prepare() {
 
 // Once: what was saved here by the version of the game that was at this address before.
 async function importOld() {
-  const old = await readUnitySave().catch(() => null), store = app.store;
-  if (old) {
-    const some = store.merge(old.best);
-    if (!store.last && store.known.has(old.last)) store.last = { key: old.last, at: 0 };
-    if (old.pid) store.pid = old.pid;
-    if (some) ui.note('Your progress was taken over.');
-  }
-  store.imported = true;
-  store.save();
+  const old = await readUnitySave(), store = app.store;
+  if (old === undefined) return;
+  store.change(() => {
+    if (old) {
+      if (store.merge(old.best)) ui.note('Your progress was taken over.');
+      if (!store.last && store.known.has(old.last)) store.last = { key: old.last, at: 0 };
+      if (old.pid) store.pid = old.pid;
+    }
+    store.imported = true;
+  });
 }
 
 function openLink() {
@@ -114,6 +115,8 @@ function accountChanged() {
   const { account } = app, b = $('account-button');
   b.hidden = !account.reached || !(account.user || account.providers.length);
   b.textContent = account.user ? account.user.name : 'Sign in to save your progress';
+  // Another device may have been further.
+  if (!played && !game.from && latest() !== game.key) load(latest());
   if (app.onAccount) app.onAccount();
 }
 
@@ -144,6 +147,7 @@ function start(next) {
 }
 
 function playKey(key) {
+  played = true;
   app.store.played(key);
   app.account.later();
   ui.closeAll();
@@ -339,6 +343,7 @@ function applySettings() {
 
 function wire() {
   input.playing = () => running;
+  document.addEventListener('keydown', e => { if (e.key === 'Meta') input.release(); });
   input.onButton = b => ({ pause, restart, next: () => go(1), previous: () => go(-1) }[b]());
   input.onMenu = way => { document.body.classList.add('pointed'); if (!app.editor.steer(way)) ui.steer(way); };
   // Controllers send no events, so menus ask now and then, and only if there is one.

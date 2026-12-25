@@ -70,7 +70,7 @@ export class Input {
       else if (action in DIRECTIONS) this.hold(e.code, 1 << DIRECTIONS[action]);
       else this.onButton(action);
     });
-    addEventListener('keyup', e => this.hold(e.code, 0));
+    addEventListener('keyup', e => (e.key === 'Meta' ? this.release() : this.hold(e.code, 0)));
     addEventListener('blur', () => this.release());
 
     // Mouse: a click is one step that way, the right button makes Kye follow. Touch: a tap is one step, and a finger

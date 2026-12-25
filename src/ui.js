@@ -14,6 +14,11 @@ export function h(tag, props, ...children) {
   return e;
 }
 
+export function fill(element, ...children) {
+  element.textContent = '';
+  element.append(...children);
+}
+
 export const button = (text, look, onclick, more) => h('button', { type: 'button', class: 'b ' + look, onclick, ...more }, text);
 
 const holder = () => document.getElementById('screens');
@@ -111,6 +116,13 @@ export function steer(way) {
     const middle = Math.abs(across ? r.top + r.height / 2 - ay : r.left + r.width / 2 - ax);
     const far = along + side * 4 + middle * 0.1;
     if (far < least) { least = far; best = e; }
+  }
+  // Text without a button nearby is scrolled.
+  const page = top.element.querySelector('.scroll');
+  if (page && !across && (!best || least > page.clientHeight * 0.6 || !page.contains(best))) {
+    const before = page.scrollTop;
+    page.scrollTop += sign * page.clientHeight * 0.4;
+    if (page.scrollTop !== before) return;
   }
   if (best) {
     best.focus();

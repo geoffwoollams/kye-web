@@ -44,4 +44,4 @@ run('GET', static function (): void {
         'code_challenge' => b64url(hash('sha256', $verifier, true)),
         'code_challenge_method' => 'S256',
     ] + ($id === 'discord' ? [] : ['nonce' => $nonce]) + $provider['extra']));
-});
+}, true);

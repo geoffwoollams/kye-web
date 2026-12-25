@@ -20,17 +20,19 @@ export class Editor {
     this.level = null;
     this.saved = '';
     this.item = 'kye';
+    this.fit = null;
     this.cursor = null;
     this.undone = [];
     this.done = [];
   }
 
   open(level) {
-    if (level) return this.leave(() => { this.set(level); this.show(); });
     if (!this.level) {
-      const draft = this.app.store.settings.draft;
-      this.set((draft && share.fromLink(String(draft))) || empty());
+      const { settings, mine } = this.app.store, draft = settings.draft && share.fromLink(String(settings.draft));
+      this.set(draft || empty());
+      if (draft && !mine.some(m => m.text === settings.draft) && settings.draft !== share.toLink(empty())) this.saved = '';
     }
+    if (level) return this.leave(() => { this.set(level); this.show(); });
     return this.show();
   }
 
@@ -97,6 +99,7 @@ export class Editor {
       else return;
       e.preventDefault();
     });
+    removeEventListener('resize', this.fit);
     this.fit = () => this.resize();
     addEventListener('resize', this.fit);
     ui.open(this.section, { first: c, back: () => { removeEventListener('resize', this.fit); this.keep(); ui.close(); } });
@@ -107,6 +110,7 @@ export class Editor {
 
   resize() {
     const area = this.canvas.parentElement.getBoundingClientRect(), ratio = window.devicePixelRatio || 1;
+    if (!area.width) return; // another screen is in front
     const s = this.size = Math.max(6, Math.floor(Math.min((area.width - 4) * ratio / WIDTH, (area.height - 4) * ratio / HEIGHT)));
     this.canvas.width = s * WIDTH;
     this.canvas.height = s * HEIGHT;
@@ -210,8 +214,8 @@ export class Editor {
 
   // The level that is being made survives closing the page.
   keep() {
-    this.app.store.settings.draft = share.toLink(this.level);
-    this.app.store.save();
+    const draft = share.toLink(this.level);
+    this.app.store.change(() => { this.app.store.settings.draft = draft; });
   }
 
   ready() {
@@ -234,7 +238,7 @@ export class Editor {
 
   menu() {
     const { app } = this, field = (name, label) => h('label', { class: 'field' }, label, h('input', { type: 'text', maxLength: 300, value: this.level[name], autocomplete: 'off', oninput: e => { this.level[name] = share.clean({ ...this.level, [name]: e.target.value })[name]; this.info(); } }));
-    const close = () => { this.keep(); ui.close(); };
+    const close = () => { this.keep(); ui.close(); this.resize(); };
     const replace = level => { this.set(level); this.draw(); this.info(); this.keep(); };
     const mine = app.store.mine;
     const saveHere = async () => {
@@ -242,8 +246,11 @@ export class Editor {
       const old = mine.findIndex(m => m.name.toLowerCase() === this.level.name.toLowerCase());
       if (old >= 0 && mine[old].text !== share.toLink(this.level) && !await ui.ask('Replace it?', `There is already a level called ${this.level.name}.`, [['Keep it', 'green', false], ['Replace', 'orange', true]])) return undefined;
       const entry = { name: this.level.name, text: share.toLink(this.level) };
-      if (old >= 0) mine[old] = entry; else mine.push(entry);
-      app.store.save();
+      const kept = app.store.change(() => {
+        const now = mine.findIndex(m => m.name.toLowerCase() === entry.name.toLowerCase());
+        if (now >= 0) mine[now] = entry; else mine.push(entry);
+      });
+      if (!kept) return ui.note('This browser does not keep it. Use "Save as .kye" instead.');
       this.saved = JSON.stringify(this.level);
       close();
       return ui.note('Saved in this browser.');
@@ -252,10 +259,10 @@ export class Editor {
       const s = ui.screen('mine', 'My levels', {}, h('div', { class: 'scroll' }, h('div', { class: 'inner' }, mine.length ? mine.map(m => {
         const row = h('div', { class: 'level' },
           h('button', { type: 'button', onclick: () => this.leave(() => { const l = share.fromLink(m.text); if (l) { ui.close(); close(); replace(l); } }) }, h('span', { class: 't' }, h('b', {}, m.name))),
-          button('Delete', 'orange', async () => { if (await ui.ask('Delete it?', m.name, [['Keep', 'green', false], ['Delete', 'orange', true]])) { mine.splice(mine.indexOf(m), 1); app.store.save(); row.remove(); } }));
+          button('Delete', 'orange', async () => { if (await ui.ask('Delete it?', m.name, [['Keep', 'green', false], ['Delete', 'orange', true]])) { app.store.change(() => { const n = mine.findIndex(x => x.name === m.name); if (n >= 0) mine.splice(n, 1); }); row.remove(); } }));
         return row;
       }) : h('p', {}, 'Nothing saved yet.'))));
-      ui.open(s);
+      ui.open(s, { back: () => { ui.close(); this.resize(); } });
     };
     const download = levels => {
       const url = URL.createObjectURL(new Blob([share.toFile(levels)], { type: 'text/plain' }));

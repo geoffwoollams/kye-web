@@ -221,6 +221,51 @@ jobs.push(['editor: build, play, link, K64, file', 'chromium', { permissions: ['
   assert.match(await bad.textContent('#note'), /does not hold a level/);
 }]);
 
+jobs.push(['two tabs do not undo each other', 'chromium', {}, async ({ open }) => {
+  const a = await open(), b = await open();
+  await finishFirst(a);
+  await b.waitForFunction(() => kye.store.best.first);
+  await a.evaluate(() => kye.store.change(() => kye.store.mine.push({ name: 'one', text: 'x' })));
+  await b.evaluate(() => kye.store.change(() => kye.store.mine.push({ name: 'two', text: 'y' })));
+  await b.evaluate(() => kye.playKey('second'));
+  assert.deepEqual(await a.evaluate(() => { kye.store.refresh(); return kye.store.mine.map(m => m.name); }), ['one', 'two']);
+  assert.equal(await a.evaluate(() => kye.store.last.key), 'second');
+  await a.evaluate(() => kye.store.clear());
+  await b.evaluate(() => kye.playKey('first'));
+  assert.deepEqual(await best(b), {});
+  await a.close();
+  await b.close();
+  const c = await open();
+  assert.deepEqual(await best(c), {});
+  assert.equal(await c.evaluate(() => kye.store.mine.length), 2);
+}]);
+
+jobs.push(['editor to the menu and on, and the draft', 'chromium', {}, async ({ open }) => {
+  const page = await open();
+  await page.click('[data-go=editor]');
+  await page.evaluate(() => { kye.editor.pick('kye'); kye.editor.put({ x: 5, y: 5 }, 'put'); kye.editor.pick('diamond'); kye.editor.put({ x: 9, y: 9 }, 'put'); });
+  await page.click('#editor >> text=Play');
+  await until(page, 'game');
+  await page.keyboard.press('Escape');
+  await page.click('text=Back to the editor');
+  await page.keyboard.press('Escape');
+  await until(page, 'menu');
+  await page.click('[data-go=play]');
+  await until(page, 'game');
+  assert.equal(await page.textContent('#level-name'), 'FIRST');
+  await page.reload();
+  await page.waitForFunction(() => window.kye && kye.store && kye.store.imported);
+  await page.click('[data-go=levels]');
+  await page.click('.level >> text=Edit');
+  assert.match(await page.textContent('.box'), /Unsaved changes/);
+  await page.click('text=Keep it');
+  // Text scrolls with the arrow keys.
+  await page.keyboard.press('Escape');
+  await page.click('[data-go=help]');
+  for (let n = 0; n < 4; n++) await page.keyboard.press('ArrowDown');
+  assert(await page.evaluate(() => { const s = document.querySelector('#help .scroll'); return s.scrollTop > 300 && s.scrollTop < s.scrollHeight - s.clientHeight - 200; }));
+}]);
+
 jobs.push(['settings: keys, dangers, erase', 'chromium', {}, async ({ open }) => {
   const page = await open();
   await finishFirst(page);

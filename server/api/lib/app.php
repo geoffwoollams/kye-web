@@ -15,8 +15,8 @@ final class Fail extends \Exception
     }
 }
 
-/** Runs an endpoint. Whatever goes wrong inside ends as a JSON error without details. */
-function run(string $method, callable $endpoint): void
+/** Runs an endpoint. Whatever goes wrong inside ends as a JSON error without details, or for a $page back in the game. */
+function run(string $method, callable $endpoint, bool $page = false): void
 {
     ini_set('display_errors', '0');
     ini_set('log_errors', '1');
@@ -52,17 +52,37 @@ function run(string $method, callable $endpoint): void
         }
         $endpoint();
     } catch (Fail $e) {
+        if ($page && back_to_game()) {
+            return;
+        }
         foreach ($e->headers as $header) {
             header($header);
         }
         send($e->status, ['error' => $e->error]);
     } catch (\Throwable $e) {
         log_error($e);
+        if ($page && back_to_game()) {
+            return;
+        }
         if ($e instanceof \PDOException && db_is_down($e)) {
             send(503, ['error' => 'unavailable']);
         } else {
             send(500, ['error' => 'internal']);
         }
+    }
+}
+
+/** Whoever came here by a link sees the game again instead of an error. */
+function back_to_game(): bool
+{
+    try {
+        if (!str_contains((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'text/html')) {
+            return false;
+        }
+        redirect(origin() . config()['base'] . '#signin=failed');
+        return true;
+    } catch (Fail) {
+        return false;
     }
 }
 

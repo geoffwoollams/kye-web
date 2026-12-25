@@ -11,10 +11,20 @@ async function device(browser, name) {
   const page = await context.newPage();
   page.on('pageerror', e => errors.push(name + ': ' + (e.stack || e.message)));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|SSL|certificate/i.test(m.text())) errors.push(`${name}: ${m.text()}`); });
+  // Firefox under test sometimes never finishes loading a page, even one of plain text, from a site with a certificate of its own.
+  const go = async (load, tries = 3) => {
+    try { await load(); } catch (e) {
+      if (tries < 2 || name.startsWith('chromium') || !/Timeout/.test(e.message)) throw e;
+      console.log(`     ${name}: loading once more`);
+      await page.goto('about:blank');
+      await go(() => page.goto(HOME, { timeout: 12000 }), tries - 1);
+    }
+  };
   const d = {
     page, context,
     ready: () => page.waitForFunction(() => window.kye && kye.store && kye.store.imported && kye.account && kye.account.reached && !kye.account.busy),
-    open: async () => { await page.goto(HOME); await d.ready(); },
+    open: async () => { await go(() => page.goto(HOME, { timeout: 12000 })); await d.ready(); },
+    reload: async () => { await go(() => page.reload({ timeout: 12000 })); await d.ready(); },
     best: () => page.evaluate(() => kye.store.best),
     finish: (key, ms) => page.evaluate(([k, t]) => { kye.store.finish(k, t); kye.store.played(k); }, [key, ms]),
     sync: () => page.evaluate(() => kye.account.sync()),
@@ -22,7 +32,8 @@ async function device(browser, name) {
     // Like the button, but as a certain person at the provider.
     signIn: async (provider, who, link = '') => {
       const r = await context.request.get(`${HOME}api/login.php?provider=${provider}${link}`, { maxRedirects: 0, ignoreHTTPSErrors: true });
-      await page.goto(`${r.headers().location}&test_user=${who}`);
+      const back = await context.request.get(`${r.headers().location}&test_user=${who}`, { maxRedirects: 0 });
+      await go(() => page.goto(back.headers().location, { timeout: 12000 }));
       await d.ready();
     },
   };
@@ -64,8 +75,7 @@ async function all(kind) {
   Object.assign(both, { [keys[3]]: 3000, [keys[4]]: 2000 });
   assert.deepEqual(await a.best(), both);
   assert.deepEqual(await b.best(), both);
-  await a.page.reload();
-  await a.ready();
+  await a.reload();
   assert.equal(await a.page.textContent('#level-name'), await b.page.evaluate(k => kye.levelOf(k).name, keys[3]), 'goes on where the other device was');
 
   // The screen: a second way to sign in, one that is taken, signing out.
@@ -84,8 +94,7 @@ async function all(kind) {
   await a.page.click('text="Sign out"');
   await a.page.waitForFunction(() => !kye.account.user);
   assert.deepEqual(await a.best(), {});
-  await a.page.reload();
-  await a.ready();
+  await a.reload();
   assert.deepEqual(await a.best(), {}, 'the next guest starts from the beginning');
   await a.signIn('google', tag);
   assert.deepEqual(await a.best(), both, 'and the account still has everything');
@@ -108,6 +117,21 @@ async function all(kind) {
   assert.deepEqual(await b.best(), both, 'stays on the device');
   await b.signIn('google', tag);
   assert.equal((await b.user()).providers.length, 1);
+
+  // Another person at the same browser gets nothing of the one before.
+  await b.context.clearCookies({ name: /kye_s$/ });
+  await b.signIn('microsoft', tag + 'y');
+  assert.deepEqual(await b.best(), {});
+
+  // A new device goes on where the account was, without a reload.
+  const e = await device(browser, name + ' E');
+  await e.open();
+  await e.signIn('google', tag);
+  await e.page.waitForFunction(k => kye.levelOf(k).name === document.getElementById('level-name').textContent, keys[5]);
+
+  // An error on the way there and back shows the game.
+  await e.page.goto(HOME + 'api/login.php?provider=nobody');
+  assert.equal(e.page.url().replace(/#.*/, ''), HOME);
 
   // The real button.
   const d = await device(browser, name + ' D');

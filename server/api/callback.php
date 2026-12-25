@@ -60,4 +60,4 @@ run('GET', static function (): void {
         $result = 'failed';
     }
     redirect($game . '#signin=' . $result);
-});
+}, true);

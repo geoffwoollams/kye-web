@@ -1,5 +1,5 @@
 import * as ui from './ui.js';
-import { h, button } from './ui.js';
+import { h, button, fill } from './ui.js';
 import { drawIcon } from './view/view.js';
 import { DEFAULT_KEYS } from './input.js';
 import { NAMES } from './account.js';
@@ -14,7 +14,7 @@ export function showLevels(app) {
     const text = app.levels[key], a = text.indexOf('\n'), title = text.slice(0, a), hint = text.slice(a + 1, text.indexOf('\n', a + 1));
     const open = store.unlocked(key), best = store.best[key];
     const row = h('div', { class: 'level' + (open ? '' : ' locked') },
-      h('button', { type: 'button', 'aria-disabled': open ? null : 'true', onclick: () => (open ? app.playKey(key) : ui.note('Finish the level before this one to open it.')) },
+      h('button', { type: 'button', 'aria-disabled': open ? null : 'true', onclick: () => (store.unlocked(key) ? app.playKey(key) : ui.note('Finish the level before this one to open it.')) },
         h('span', { class: 'n' }, String(n + 1)),
         h('span', { class: 't' }, h('b', {}, title), h('span', {}, hint)),
         h('span', { class: 'time' }, best ? ui.time(best) : open ? '' : h('span', { role: 'img', 'aria-label': 'Locked' }, '🔒'))),
@@ -39,7 +39,9 @@ export function showLevels(app) {
     h('div', { class: 'top' }, search, button('Open', 'yellow', () => openAny(app), { 'aria-label': 'Open a level file or text', class: 'b yellow' })),
     h('div', { class: 'scroll' }, list));
   const at = Math.max(0, keys.indexOf(store.last ? store.last.key : ''));
-  ui.open(s, { first: rows[at].row.firstElementChild });
+  // Another device may have opened more.
+  app.onAccount = () => { if (ui.current() && ui.current().element === s && keys.filter(k => store.best[k]).length > done) { ui.close(); showLevels(app); } };
+  ui.open(s, { back: () => { app.onAccount = null; ui.close(); }, first: rows[at].row.firstElementChild });
   rows[at].row.scrollIntoView({ block: 'center' });
 }
 
@@ -87,32 +89,43 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); install = e; 
 export function showSettings(app) {
   const s = app.store.settings;
   const set = (name, value) => {
-    s[name] = value;
-    app.store.save();
+    app.store.change(() => { if (value === undefined) delete s[name]; else s[name] = value; });
     app.applySettings();
   };
   const row = (title, small, control) => h('label', { class: 'row' }, h('span', {}, title, small && h('small', {}, small)), control);
   const choose = (name, now, options) => h('select', { onchange: e => set(name, e.target.value) }, options.map(([v, t]) => h('option', { value: v, selected: v === now }, t)));
 
+  let endKey = () => {}; // stops waiting for a key
   const keyRows = h('div', {});
   const drawKeys = () => {
-    keyRows.replaceChildren(...Object.keys(DEFAULT_KEYS).map(action => {
+    fill(keyRows, ...Object.keys(DEFAULT_KEYS).map(action => {
       const codes = (s.keys && s.keys[action]) || DEFAULT_KEYS[action];
       const b = button(codes.map(keyName).join('  ') || 'None', 'grey', () => {
+        endKey();
         b.textContent = 'Press a key';
-        const end = () => { removeEventListener('keydown', got, true); b.removeEventListener('blur', end); drawKeys(); keyRows.querySelector(`[data-action=${action}]`).focus(); };
+        b.focus();
         const got = e => {
           e.preventDefault();
           e.stopImmediatePropagation();
           if (e.repeat) return;
-          const all = {};
-          for (const a in DEFAULT_KEYS) all[a] = ((s.keys && s.keys[a]) || DEFAULT_KEYS[a]).filter(c => c !== e.code);
-          all[action] = [e.code];
-          set('keys', all);
-          end();
+          endKey();
+          if (e.code) {
+            const all = {};
+            for (const a in DEFAULT_KEYS) all[a] = ((s.keys && s.keys[a]) || DEFAULT_KEYS[a]).filter(c => c !== e.code);
+            all[action] = [e.code];
+            set('keys', all);
+          }
+          drawKeys();
+          keyRows.querySelector(`[data-action=${action}]`).focus();
         };
+        const away = e => { if (e.target !== b) { endKey(); drawKeys(); } };
         addEventListener('keydown', got, true);
-        b.addEventListener('blur', end);
+        addEventListener('pointerdown', away, true);
+        endKey = () => {
+          removeEventListener('keydown', got, true);
+          removeEventListener('pointerdown', away, true);
+          endKey = () => {};
+        };
       }, { 'data-action': action });
       return h('div', { class: 'row' }, h('span', {}, ACTION_NAMES[action]), b);
     }));
@@ -138,7 +151,7 @@ export function showSettings(app) {
         ui.note('Progress erased.');
       }
     }));
-  ui.open(ui.screen('settings', 'Settings', {}, h('div', { class: 'scroll' }, body)));
+  ui.open(ui.screen('settings', 'Settings', {}, h('div', { class: 'scroll' }, body)), { back: () => { endKey(); ui.close(); } });
 }
 
 // ---- Help ---------------------------------------------------------------------------------------------------------
@@ -187,6 +200,7 @@ export function showHelp(app) {
     }),
     h('h3', {}, 'About'),
     h('p', {}, 'Kye was created by Colin Garbutt in 1992. The levels are by Colin Garbutt and the players who have made and shared them since; their names are in the levels.'),
+    app.account.events && h('p', {}, 'The game tells this site when it is started and when a level is started, finished or lost, together with a random number for this browser and the kind of browser.'),
     h('p', {}, `Kye for the web ${VERSION}. Copyright (C) 2026 Geoff Woollams. This program comes with absolutely no warranty. It is free software under the GNU General Public License, version 3 or later, and you are welcome to share it under its conditions: `, link('licence', 'legal/LICENSE.txt'), ', ', link('notice', 'legal/NOTICE.txt'), ', ', link('parts by others', 'legal/THIRD-PARTY.txt'), ', ', link('source code', 'https://github.com/geoffwoollams/kye-web'), '.'),
     h('p', {}, 'Based on Kye by Geoff Woollams, https://github.com/geoffwoollams/Kye'),
     h('p', {}, 'Based on kye-web by Geoff Woollams, https://github.com/geoffwoollams/kye-web'));
@@ -209,7 +223,7 @@ export function showAccount(app) {
     if (!user) {
       parts.push(h('p', {}, 'Sign in to keep your progress in an account and continue on another device. What you have finished here is added to it.'),
         h('div', { class: 'stack' }, providers.map((p, n) => button('Sign in with ' + NAMES[p], ['blue', 'yellow', 'purple'][n], () => account.signIn(p), { 'data-first': n === 0 }))),
-        h('p', { class: 'soft' }, 'Only your name there and your best times are kept. Your email address is not asked for.'));
+        h('p', { class: 'soft' }, 'Kept are your name and number there, your best times and the last level. Your email address is not asked for.'));
     } else {
       parts.push(h('p', {}, `Signed in as ${user.name}. ${Object.keys(store.best).length} of ${store.keys.length} levels finished.`),
         h('div', { class: 'buttons' }, button('Save now', 'green', () => tried(() => account.sync(), 'Everything is saved.')), button('Sign out', 'grey', () => tried(() => account.signOut(false), 'Signed out. Your progress is in your account.')),
@@ -228,7 +242,7 @@ export function showAccount(app) {
           if (await ui.ask('Delete the account?', 'The account and the progress saved in it are deleted at once. The progress on this device stays.', [['Keep', 'green', false], ['Delete', 'orange', true]])) tried(() => account.remove(), 'The account was deleted.');
         })));
     }
-    body.replaceChildren(...parts);
+    fill(body, ...parts);
     if (had) { const b = body.querySelector('button'); if (b) b.focus(); }
   };
   draw();

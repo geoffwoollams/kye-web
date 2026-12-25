@@ -26,6 +26,6 @@ return [
         'discord' => ['client_id' => '', 'client_secret' => ''],
     ],
 
-    // Address of the event log, handed to the game as it is. Empty: none.
+    // Path of the event log on this site, handed to the game as it is. Empty: none.
     'events' => '',
 ];

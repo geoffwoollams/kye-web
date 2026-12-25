@@ -6,36 +6,53 @@ import { pack, unpack } from './progress.js';
 const NAME = 'kye', COOKIE = 'kye_p', DAYS = 400;
 const MAX = 0x7fffffff;
 
-const read = () => { try { return JSON.parse(localStorage.getItem(NAME)) || {}; } catch (e) { return {}; } };
+const read = () => { try { return JSON.parse(localStorage.getItem(NAME)); } catch (e) { return null; } };
 const cookie = () => { try { return (document.cookie.match(/(?:^|; )kye_p=([^;]*)/) || [])[1] || ''; } catch (e) { return ''; } };
-export const folder = () => location.pathname.replace(/[^/]*$/, '');
+const random = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), v => (v + 256).toString(16).slice(1)).join('');
+const folder = () => location.pathname.replace(/[^/]*$/, '');
 
 export class Store {
   constructor(keys) {
     this.keys = keys;
     this.known = new Set(keys);
-    const s = read();
     this.best = {};
-    this.last = null; // { key, at }
-    this.settings = s.settings && typeof s.settings === 'object' ? s.settings : {};
-    this.mine = Array.isArray(s.mine) ? s.mine.filter(l => l && typeof l.text === 'string') : [];
-    this.imported = !!s.imported;
-    this.pid = /^[0-9a-f]{32}$/.test(s.pid) ? s.pid : '';
-    this.merge(s.best);
-    if (s.last && this.known.has(s.last.key)) this.last = { key: s.last.key, at: +s.last.at || 0 };
+    this.last = null;   // { key, at }
+    this.settings = {};
+    this.mine = [];     // { name, text }
+    this.owner = '';    // the account that the best times belong to
+    this.imported = false;
+    this.pid = '';
+    this.age = '';      // changes when everything is erased, so that another tab doesn't bring it back
+    this.refresh();
     const c = unpack(cookie(), keys);
     if (c) {
       // The cookie counts in hundredths, rounded up, so the exact time wins if both have it.
       this.merge(c.best);
       if (!this.last && c.last) this.last = { key: c.last, at: 0 };
     }
-    if (!this.pid) {
-      const b = new Uint8Array(16);
-      crypto.getRandomValues(b);
-      this.pid = Array.from(b, v => (v + 256).toString(16).slice(1)).join('');
+    if (!this.pid) this.pid = random();
+    addEventListener('storage', e => { if (e.key === NAME) this.refresh(); });
+  }
+
+  // Takes over what is stored, which another tab may have changed.
+  refresh() {
+    const s = read();
+    if (!s) return;
+    if ((s.age || '') !== this.age) {
+      this.best = {};
+      this.last = null;
+      this.age = String(s.age || '');
     }
-    // Another tab may have finished something.
-    addEventListener('storage', e => { if (e.key === NAME) this.merge(read().best); });
+    this.merge(s.best);
+    if (s.last && this.known.has(s.last.key) && (!this.last || +s.last.at > this.last.at)) this.last = { key: s.last.key, at: +s.last.at || 0 };
+    if (s.settings && typeof s.settings === 'object') {
+      for (const k of Object.keys(this.settings)) if (!(k in s.settings)) delete this.settings[k];
+      Object.assign(this.settings, s.settings);
+    }
+    if (Array.isArray(s.mine)) this.mine.splice(0, this.mine.length, ...s.mine.filter(l => l && typeof l.text === 'string' && typeof l.name === 'string'));
+    this.owner = typeof s.owner === 'string' ? s.owner : '';
+    this.imported = this.imported || !!s.imported;
+    if (/^[0-9a-f]{32}$/.test(s.pid)) this.pid = s.pid;
   }
 
   // Keeps the lower time of each level. Returns whether anything was new.
@@ -52,49 +69,59 @@ export class Store {
     return news;
   }
 
-  save() {
-    // What another tab wrote since is kept too.
-    this.merge(read().best);
-    const { best, last, settings, mine, imported, pid } = this;
-    let kept = true;
-    try { localStorage.setItem(NAME, JSON.stringify({ best, last, settings, mine, imported, pid })); } catch (e) { kept = false; }
-    this.bake(pack(best, last && last.key, this.keys));
-    return kept || cookie() !== '';
+  // Every change goes through here. Returns whether it was stored; the cookie has only the best times.
+  change(what) {
+    this.refresh();
+    what();
+    return this.write();
   }
 
-  bake(value) {
-    try { document.cookie = `${COOKIE}=${value}; path=${folder()}; max-age=${value ? DAYS * 86400 : 0}; samesite=lax${location.protocol === 'https:' ? '; secure' : ''}`; } catch (e) { /* cookies are off */ }
+  write() {
+    const { best, last, settings, mine, owner, imported, pid, age } = this;
+    let kept = true;
+    try { localStorage.setItem(NAME, JSON.stringify({ best, last, settings, mine, owner, imported, pid, age })); } catch (e) { kept = false; }
+    this.bake();
+    return kept;
+  }
+
+  // Writes the cookie if it says something else. Returns whether it did.
+  bake() {
+    const value = pack(this.best, this.last && this.last.key, this.keys);
+    if (cookie() === value) return false;
+    try { document.cookie = `${COOKIE}=${value}; path=${folder()}; max-age=${DAYS * 86400}; samesite=lax${location.protocol === 'https:' ? '; secure' : ''}`; } catch (e) { /* cookies are off */ }
+    return cookie() === value;
   }
 
   finish(key, ms) {
-    const better = this.merge({ [key]: ms });
-    this.save();
+    let better = false;
+    this.change(() => { better = this.merge({ [key]: ms }); });
     return better;
   }
 
-  played(key) {
-    this.last = { key, at: Date.now() };
-    this.save();
-  }
+  played(key) { this.change(() => { this.last = { key, at: Date.now() }; }); }
 
   // The first level, the ones that were finished, and the one after each of those.
   unlocked(key) {
     const n = this.keys.indexOf(key);
-    return n <= 0 || !!this.best[key] || !!this.best[this.keys[n - 1]];
+    return n === 0 || (n > 0 && (!!this.best[key] || !!this.best[this.keys[n - 1]]));
   }
 
   // Leaves the settings and the player's own levels.
   clear() {
+    this.refresh();
     this.best = {};
     this.last = null;
-    try { localStorage.removeItem(NAME); } catch (e) { /* nothing to remove */ }
-    this.save();
+    this.owner = '';
+    this.age = random();
+    this.write();
   }
 }
 
 // The Unity version of the game keeps its saves in the browser's database, at the same address.
+// Gives undefined if the browser doesn't answer.
 export function readUnitySave() {
   return new Promise(resolve => {
+    setTimeout(resolve, 2000);
     if (!window.indexedDB) return resolve(null);
     const request = indexedDB.open('/idbfs');
     request.onerror = request.onblocked = () => resolve(null);

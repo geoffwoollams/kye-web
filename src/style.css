@@ -6,8 +6,9 @@ button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; touch-action: manipulation; border: 0; }
 button:disabled { opacity: .45; cursor: default; }
 [hidden] { display: none !important; }
-:focus { outline: none; }
-:focus-visible, .pointed:focus { outline: 4px solid #1c7c00; outline-offset: 2px; }
+:focus { outline: 4px solid #1c7c00; outline-offset: 2px; }
+:focus:not(:focus-visible) { outline: none; }
+.pointed :focus { outline: 4px solid #1c7c00; }
 
 /* The game */
 #game { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }

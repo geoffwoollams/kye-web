@@ -73,7 +73,7 @@ async function prepare() {
   input.attachPad($('pad'));
   wire();
   if (!app.store.imported) await importOld();
-  load(app.store.last ? app.store.last.key : app.keys[0]);
+  load(latest());
   applySettings();
 }
 
@@ -120,6 +120,12 @@ function accountChanged() {
 // ---- Levels -------------------------------------------------------------------------------------------------------
 
 const levelOf = key => parseLevel(app.levels[key]);
+
+// Where to go on: the last level that was played, or the first open one that isn't finished.
+function latest() {
+  const { last, best } = app.store;
+  return last && app.store.unlocked(last.key) ? last.key : app.keys.find(k => app.store.unlocked(k) && !best[k]) || app.keys[0];
+}
 
 function load(key) { start({ key, level: levelOf(key), from: '' }); }
 
@@ -173,7 +179,7 @@ function go(step) {
 }
 
 const ACTIONS = {
-  play: () => playKey(game.key),
+  play: () => playKey(app.store.unlocked(game.key) ? game.key : latest()),
   random() {
     const open = app.keys.filter(k => app.store.unlocked(k)), key = open[Math.floor(Math.random() * open.length)];
     app.account.report('random_level', { level: levelOf(key).name });
@@ -238,7 +244,7 @@ function stop() {
 
 function toMenu() {
   ui.closeAll();
-  if (game.from) load(app.store.last ? app.store.last.key : app.keys[0]);
+  if (game.from) load(latest());
   else if (world.state !== 'playing') start(game);
   ui.open($('menu'), { back: () => {} });
 }

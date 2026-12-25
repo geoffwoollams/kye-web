@@ -26,6 +26,7 @@ export class Account {
       this.csrf = s.csrf || null;
       this.events = typeof s.events === 'string' ? s.events : '';
       this.reached = true;
+      this.store.save(); // the answer brought the cookie back as it was when it was asked
     } catch (e) { this.reached = false; }
     this.changed();
     if (this.user) await this.sync();

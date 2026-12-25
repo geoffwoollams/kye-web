@@ -1,0 +1,40 @@
+<p align="center"><img src=".github/kye-web.svg" width="128" alt=""></p>
+
+<h1 align="center">kye-web</h1>
+
+<p align="center"><i>The puzzle game Kye, in the browser.</i></p>
+
+Kye is a puzzle game by Colin Garbutt from 1992. You are the green circle. Collect every diamond, push blocks out of the way, and stay away from the monsters, the black holes and the doors that only open in one direction. This is Kye for web browsers, on computers, tablets and phones.
+
+<p align="center"><img src=".github/game.png" width="683" alt="The first level"></p>
+
+- 512 levels, from the original ones to those of the community. A finished level opens the next one.
+- Keyboard, mouse, touch and controller.
+- Your best times are kept in the browser. Sign in with Google, Microsoft or Discord to continue on another device.
+- A level editor. Levels can be passed on as a link, as a `.kye` file or as `K64_…_K64` text.
+- It can be installed, and works without a connection after the first visit.
+
+## Controls
+
+| | Move | Other |
+|---|---|---|
+| Keyboard | Arrow keys, WASD or the number pad | R restarts, N next level, P previous level, Esc menu |
+| Mouse | Click: one step that way | Right button: follow the pointer, or stop |
+| Touch | Swipe and hold, tap for one step, or the buttons on the screen | |
+| Controller | Stick or direction pad | Start menu, Y restarts |
+
+The keys can be changed in the settings. There you also find the sound volume, a red frame around everything that is dangerous, and less movement on the screen.
+
+In the editor, P plays the level, Page Up and Page Down or the mouse wheel change the item, the right button removes one, and Ctrl+Z takes back the last change.
+
+## Thanks
+
+To Colin Garbutt, who created Kye, and to everyone who has made and shared levels since. Their names and messages are kept in the levels.
+
+## Licence
+
+Copyright (C) 2026 Geoff Woollams. The program is free software under the GNU General Public License, version 3 or (at your option) any later version; see [LICENSE](LICENSE).
+
+One term is added under section 7(b) of the GPL 3: the attribution **"Based on kye-web by Geoff Woollams, https://github.com/geoffwoollams/kye-web"** must be kept in every copy, modified version and work based on it, and so must that of the game it is based on, "Based on Kye by Geoff Woollams, https://github.com/geoffwoollams/Kye". [NOTICE](NOTICE) says where.
+
+The licence covers the program only, not the levels, which belong to their authors, nor the parts listed in [THIRD-PARTY.md](THIRD-PARTY.md).

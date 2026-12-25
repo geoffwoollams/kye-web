@@ -1,0 +1,72 @@
+-- The tables, for an empty database:  mariadb kye < schema.sql
+-- Times are Unix seconds unless the name says _ms.
+
+CREATE TABLE users (
+    id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    created_at INT UNSIGNED NOT NULL,
+    last_key   VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    last_at    BIGINT UNSIGNED NULL COMMENT 'Unix milliseconds',
+    PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE identities (
+    provider   VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    subject    VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    user_id    BIGINT UNSIGNED NOT NULL,
+    name       VARCHAR(64) NOT NULL,
+    created_at INT UNSIGNED NOT NULL,
+    PRIMARY KEY (provider, subject),
+    UNIQUE KEY user_provider (user_id, provider),
+    CONSTRAINT identities_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE progress (
+    user_id    BIGINT UNSIGNED NOT NULL,
+    level_key  VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    best_ms    INT UNSIGNED NOT NULL,
+    updated_at INT UNSIGNED NOT NULL,
+    PRIMARY KEY (user_id, level_key),
+    CONSTRAINT progress_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE sessions (
+    token_hash BINARY(32) NOT NULL COMMENT 'SHA-256 of the cookie',
+    user_id    BIGINT UNSIGNED NOT NULL,
+    created_at INT UNSIGNED NOT NULL,
+    renewed_at INT UNSIGNED NOT NULL,
+    expires_at INT UNSIGNED NOT NULL,
+    PRIMARY KEY (token_hash),
+    KEY user_id (user_id),
+    KEY expires_at (expires_at),
+    CONSTRAINT sessions_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Sign-ins that were begun and not finished yet.
+CREATE TABLE sign_ins (
+    state_hash   BINARY(32) NOT NULL,
+    browser_hash BINARY(32) NOT NULL,
+    provider     VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    nonce        CHAR(43) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    verifier     CHAR(43) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    link_user_id BIGINT UNSIGNED NULL,
+    expires_at   INT UNSIGNED NOT NULL,
+    PRIMARY KEY (state_hash),
+    KEY expires_at (expires_at),
+    CONSTRAINT sign_ins_user FOREIGN KEY (link_user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE rate_limits (
+    bucket     BINARY(32) NOT NULL COMMENT 'Keyed hash of action, time window and caller',
+    hits       INT UNSIGNED NOT NULL,
+    expires_at INT UNSIGNED NOT NULL,
+    PRIMARY KEY (bucket),
+    KEY expires_at (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- The providers' public keys.
+CREATE TABLE signing_keys (
+    provider   VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    body       MEDIUMTEXT NOT NULL,
+    fetched_at INT UNSIGNED NOT NULL,
+    PRIMARY KEY (provider)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

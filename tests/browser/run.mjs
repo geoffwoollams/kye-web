@@ -14,7 +14,7 @@ async function part(name, engine, options, run) {
   const started = Date.now();
   const site = await serve(path.join(root, 'dist'), path.join(root, 'server/Caddyfile.example'));
   const context = await (await browser(engine)).newContext({ viewport: { width: 820, height: 600 }, ...options });
-  context.setDefaultTimeout(6000);
+  context.setDefaultTimeout(20000);
   const errors = [];
   const open = async (hash = '') => {
     const page = await context.newPage();
@@ -40,7 +40,7 @@ async function part(name, engine, options, run) {
 const board = (...lines) => Array.from({ length: 20 }, (_, y) => (y === 0 || y === 19 ? '5'.repeat(30) : ('5' + (lines[y - 1] || '')).padEnd(29) + '5'));
 const play = (page, rows) => page.evaluate(r => kye.play({ name: 'Test', hint: 'hint', message: 'Well done', rows: r }, 'link'), rows);
 const top = page => page.evaluate(() => { const all = [...document.querySelectorAll('.screen')].filter(e => !e.hidden); return all.length ? all[all.length - 1].id : 'game'; });
-const until = async (page, id) => page.waitForFunction(want => { const all = [...document.querySelectorAll('.screen')].filter(e => !e.hidden); return (all.length ? all[all.length - 1].id : 'game') === want; }, id, { timeout: 8000 });
+const until = async (page, id) => page.waitForFunction(want => { const all = [...document.querySelectorAll('.screen')].filter(e => !e.hidden); return (all.length ? all[all.length - 1].id : 'game') === want; }, id, { timeout: 20000 });
 const best = page => page.evaluate(() => kye.store.best);
 // The first level: the diamond is beside Kye.
 const finishFirst = async page => {

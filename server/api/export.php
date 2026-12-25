@@ -1,0 +1,39 @@
+<?php
+declare(strict_types=1);
+
+namespace Kye;
+
+require __DIR__ . '/lib/app.php';
+
+run('GET', static function (): void {
+    $userId = need_session()['user_id'];
+    rate_limit('export', "user $userId", 20, 600);
+    $date = static fn(int $seconds): string => gmdate('Y-m-d\TH:i:s\Z', $seconds);
+
+    $user = row('SELECT created_at, last_key, last_at FROM users WHERE id = ?', [$userId]) ?? throw new Fail(401, 'signed-out');
+    $levels = [];
+    foreach (query('SELECT level_key, best_ms, updated_at FROM progress WHERE user_id = ? ORDER BY level_key', [$userId]) as $row) {
+        $levels[$row['level_key']] = ['best_ms' => $row['best_ms'], 'updated' => $date($row['updated_at'])];
+    }
+    $data = [
+        'created' => $date($user['created_at']),
+        'sign_ins' => array_map(
+            static fn(array $i): array => [
+                'provider' => $i['provider'], 'subject' => $i['subject'], 'name' => $i['name'], 'created' => $date($i['created_at']),
+            ],
+            identities($userId),
+        ),
+        'sessions' => array_map(
+            static fn(array $s): array => array_map($date, $s),
+            query(
+                'SELECT created_at AS created, renewed_at AS renewed, expires_at AS expires
+                 FROM sessions WHERE user_id = ? ORDER BY created_at',
+                [$userId],
+            )->fetchAll(),
+        ),
+        'last' => $user['last_key'] === null ? null : ['key' => $user['last_key'], 'at' => $date(intdiv($user['last_at'], 1000))],
+        'levels' => (object) $levels,
+    ];
+    header('Content-Disposition: attachment; filename="kye-export.json"');
+    send(200, $data);
+});

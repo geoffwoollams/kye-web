@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Kye = folder of Kye for Unity. Scripts = where its scripts are compiled from. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NoWarn>CS0436;CS0649;CS0414;CS0169;CS0108;CS0660;CS0661;CS8632</NoWarn>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <TieredPGO>true</TieredPGO>
+    <Scripts Condition="'$(Scripts)' == ''">$(Kye)/Assets/Scripts</Scripts>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Unity.cs;Program.cs" />
+    <Compile Include="$(Scripts)/Item.cs;$(Scripts)/GoForward.cs;$(Scripts)/Auto.cs;$(Scripts)/Blackhole.cs;$(Scripts)/Timer.cs" />
+    <Compile Include="$(Scripts)/Sploder.cs;$(Scripts)/Enemy.cs;$(Scripts)/Common.cs;$(Scripts)/GameController.cs;$(Scripts)/InputManager.cs" />
+    <Compile Include="$(Scripts)/SettingsV3.cs;$(Scripts)/Levels.cs;$(Scripts)/RotateEvery.cs" />
+  </ItemGroup>
+</Project>

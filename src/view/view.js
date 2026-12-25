@@ -31,19 +31,24 @@ export class View {
       this.size = cell;
       this.canvas.width = cell * WIDTH;
       this.canvas.height = cell * HEIGHT;
-      const whole = Math.max(1, Math.ceil(cell / 16));
-      const paint = (source, w, h, smooth) => {
+      const whole = Math.max(1, Math.ceil(cell / 16)), big = whole * 16;
+      const sheet = size => {
         const c = document.createElement('canvas');
-        c.width = w;
-        c.height = h;
-        const x = c.getContext('2d');
-        x.imageSmoothingEnabled = smooth;
-        x.imageSmoothingQuality = 'high';
-        x.drawImage(source, 0, 0, w, h);
+        c.width = SHEET_COLUMNS * size;
+        c.height = SHEET_ROWS * size;
         return c;
       };
-      const big = paint(this.sheet, SHEET_COLUMNS * 16 * whole, SHEET_ROWS * 16 * whole, false);
-      this.pictures = cell === 16 * whole ? big : paint(big, SHEET_COLUMNS * cell, SHEET_ROWS * cell, true);
+      const sharp = sheet(big), ctx = sharp.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(this.sheet, 0, 0, sharp.width, sharp.height);
+      this.pictures = sharp;
+      if (cell !== big) {
+        this.pictures = sheet(cell);
+        const to = this.pictures.getContext('2d');
+        to.imageSmoothingQuality = 'high';
+        // One by one, so that no picture takes colour from the one beside it.
+        for (let x = 0; x < SHEET_COLUMNS; x++) for (let y = 0; y < SHEET_ROWS; y++) to.drawImage(sharp, x * big, y * big, big, big, x * cell, y * cell, cell, cell);
+      }
     }
     this.canvas.style.width = cell * WIDTH / ratio + 'px';
     this.canvas.style.height = cell * HEIGHT / ratio + 'px';
@@ -235,7 +240,9 @@ export class View {
       ctx.translate(Math.round(v.x * s) + s / 2, Math.round((HEIGHT - 1 - v.y) * s) + s / 2);
       if (v.rot) ctx.rotate(-v.rot * Math.PI / 180);
       if (v.flip) ctx.scale(v.flip === 2 ? -1 : 1, v.flip === 1 ? -1 : 1);
-      ctx.drawImage(this.pictures, v.cell % SHEET_COLUMNS * s, (v.cell / SHEET_COLUMNS | 0) * s, s, s, -s / 2, -s / 2, s, s);
+      // Turned by other than a right angle, the edge would take colour from the pictures around it.
+      const e = v.rot % 90 ? 1 : 0;
+      ctx.drawImage(this.pictures, v.cell % SHEET_COLUMNS * s + e, (v.cell / SHEET_COLUMNS | 0) * s + e, s - 2 * e, s - 2 * e, e - s / 2, e - s / 2, s - 2 * e, s - 2 * e);
       ctx.restore();
     }
     if (v.ring) {

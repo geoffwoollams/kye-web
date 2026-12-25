@@ -186,7 +186,7 @@ const ACTIONS = {
   account: () => showAccount(app),
 };
 
-Object.assign(app, { playKey, play, levelOf, applySettings, input, edit: key => app.editor.open(levelOf(key)), toMenu });
+Object.assign(app, { playKey, play, levelOf, applySettings, input, edit: key => app.editor.open(levelOf(key)), toMenu, world: () => world });
 app.editor = new Editor(app);
 
 // ---- The bar ------------------------------------------------------------------------------------------------------

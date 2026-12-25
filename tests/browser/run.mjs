@@ -1,0 +1,312 @@
+// The game in real browsers, without a server part. Usage: run.mjs [picture folder]
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import * as playwright from 'playwright';
+import { serve } from './serve.mjs';
+
+const root = path.join(import.meta.dirname, '../..');
+const shots = process.argv[2];
+let failed = 0, passed = 0;
+const browsers = {};
+const browser = name => (browsers[name] ||= playwright[name].launch({ args: name === 'chromium' ? ['--autoplay-policy=no-user-gesture-required'] : [] }));
+
+async function part(name, engine, options, run) {
+  const started = Date.now();
+  const site = await serve(path.join(root, 'dist'), path.join(root, 'server/Caddyfile.example'));
+  const context = await (await browser(engine)).newContext({ viewport: { width: 820, height: 600 }, ...options });
+  context.setDefaultTimeout(6000);
+  const errors = [];
+  const open = async (hash = '') => {
+    const page = await context.newPage();
+    page.on('pageerror', e => errors.push(e.stack || e.message));
+    page.on('console', m => { if (m.type() === 'error' && !/404|Failed to load resource/.test(m.text())) errors.push(m.text()); });
+    await page.goto(`http://localhost:${site.port}/game/${hash}`);
+    await page.waitForFunction(() => window.kye && kye.store && kye.store.imported && document.getElementById('level-name').textContent);
+    return page;
+  };
+  try {
+    await run({ context, open, site, errors });
+    assert.deepEqual(errors, []);
+    passed++;
+    console.log(`ok   ${engine}: ${name} (${((Date.now() - started) / 1000).toFixed(1)} s)`);
+  } catch (e) {
+    failed++;
+    console.log(`FAIL ${engine}: ${name}\n${e.stack}\n${errors.join('\n')}`);
+  }
+  await context.close();
+  site.close();
+}
+
+const board = (...lines) => Array.from({ length: 20 }, (_, y) => (y === 0 || y === 19 ? '5'.repeat(30) : ('5' + (lines[y - 1] || '')).padEnd(29) + '5'));
+const play = (page, rows) => page.evaluate(r => kye.play({ name: 'Test', hint: 'hint', message: 'Well done', rows: r }, 'link'), rows);
+const top = page => page.evaluate(() => { const all = [...document.querySelectorAll('.screen')].filter(e => !e.hidden); return all.length ? all[all.length - 1].id : 'game'; });
+const until = async (page, id) => page.waitForFunction(want => { const all = [...document.querySelectorAll('.screen')].filter(e => !e.hidden); return (all.length ? all[all.length - 1].id : 'game') === want; }, id, { timeout: 8000 });
+const best = page => page.evaluate(() => kye.store.best);
+// The first level: the diamond is beside Kye.
+const finishFirst = async page => {
+  await page.evaluate(() => kye.playKey(kye.keys[0]));
+  await page.waitForTimeout(250);
+  for (const key of ['ArrowRight', 'ArrowRight', 'ArrowRight']) { if (await top(page) !== 'game') break; await page.keyboard.press(key); await page.waitForTimeout(80); }
+  await until(page, 'complete');
+};
+
+const jobs = [];
+for (const engine of ['chromium', 'firefox', 'webkit']) {
+  jobs.push(['play, finish, unlock and keep', engine, {}, async ({ open, context }) => {
+    const page = await open();
+    assert.equal(await top(page), 'menu');
+    await page.keyboard.press('Enter');
+    await until(page, 'game');
+    await finishFirst(page);
+    assert.deepEqual(Object.keys(await best(page)), ['first']);
+    await page.keyboard.press('Enter');
+    await until(page, 'game');
+    assert.equal(await page.textContent('#level-name'), 'SECOND');
+    await page.keyboard.press('n');
+    await page.waitForTimeout(100);
+    assert.equal(await page.textContent('#level-name'), 'SECOND', 'the third level is locked');
+    await page.keyboard.press('p');
+    await page.waitForTimeout(100);
+    assert.equal(await page.textContent('#level-name'), 'FIRST');
+    await page.keyboard.press('Escape');
+    await until(page, 'pause');
+    // Either copy alone is enough.
+    const time = (await best(page)).first;
+    await page.evaluate(() => localStorage.removeItem('kye'));
+    await page.close();
+    const second = await open();
+    assert(Math.abs((await best(second)).first - time) <= 10, 'back from the cookie');
+    await context.clearCookies();
+    await second.close();
+    const third = await open();
+    assert(Math.abs((await best(third)).first - time) <= 10, 'back from local storage');
+    await third.click('[data-go=levels]');
+    assert.equal(await third.locator('.level:not(.locked)').count(), 2);
+    assert.equal(await third.locator('.level').count(), 512);
+    await third.fill('.search', 'emerald');
+    assert.equal(await third.locator('.level:visible').count(), 1);
+    await third.fill('.search', '');
+    await third.locator('.level.locked button').first().click({ force: true });
+    assert.equal(await top(third), 'levels');
+  }]);
+
+  jobs.push(['touch: pad, swipe, hold and tap', engine, engine === 'firefox' ? { hasTouch: true } : { hasTouch: true, viewport: { width: 390, height: 760 } }, async ({ open }) => {
+    const page = await open();
+    await page.evaluate(() => { kye.store.settings.pad = 'always'; kye.applySettings(); });
+    await play(page, board('', '', '          K', '', '', '', '', '', '                         *'));
+    const kye = () => page.evaluate(() => { const t = window.kye.world(); return [t.kye.x, t.kye.y]; });
+    // Events made here belong to no real finger.
+    await page.evaluate(() => { Element.prototype.setPointerCapture = () => {}; });
+    const send = (type, x, y, id = 5) => page.evaluate(([type, x, y, id]) => {
+      const target = document.elementFromPoint(x, y) || document.body;
+      target.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, cancelable: true, button: 0 }));
+    }, [type, x, y, id]);
+    const b = await page.locator('#board').boundingBox(), cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+    let [x, y] = await kye();
+    // A tap to the right of Kye is one step.
+    await send('pointerdown', b.x + b.width * 20.5 / 30, b.y + b.height * 3.5 / 20);
+    await send('pointerup', b.x + b.width * 20.5 / 30, b.y + b.height * 3.5 / 20);
+    await page.waitForFunction(x => window.kye.world().kye.x !== x, x);
+    await page.waitForTimeout(150);
+    assert.deepEqual(await kye(), [x + 1, y]);
+    // A swipe is one step, held it goes on, and turns without lifting the finger.
+    await send('pointerdown', cx, cy);
+    await send('pointermove', cx + 60, cy + 5);
+    await page.waitForTimeout(700);
+    const [x2] = await kye();
+    assert(x2 >= x + 4, `held: ${x} to ${x2}`);
+    await send('pointermove', cx + 62, cy + 70);
+    await page.waitForTimeout(150);
+    await send('pointerup', cx + 62, cy + 70);
+    const [x3, y3] = await kye();
+    assert(y3 < y, 'turned down');
+    await page.waitForTimeout(300);
+    assert.deepEqual(await kye(), [x3, y3], 'stops when it is let go');
+    const p = await page.locator('#pad').boundingBox();
+    await send('pointerdown', p.x + 20, p.y + p.height / 2);
+    await page.waitForTimeout(60);
+    await send('pointerup', p.x + 20, p.y + p.height / 2);
+    await page.waitForTimeout(150);
+    assert.deepEqual(await kye(), [x3 - 1, y3]);
+  }]);
+}
+
+jobs.push(['starts and plays without a network', 'chromium', {}, async ({ open, context, site }) => {
+  const page = await open();
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await finishFirst(page);
+  await page.close();
+  await context.setOffline(true);
+  site.close();
+  const page2 = await open();
+  assert.deepEqual(Object.keys(await best(page2)), ['first']);
+  await page2.click('[data-go=play]');
+  await until(page2, 'game');
+  assert.match(await page2.evaluate(() => fetch('legal/NOTICE.txt').then(r => r.text())), /Based on Kye by Geoff Woollams/);
+}]);
+
+jobs.push(['a hidden tab stops the game', 'chromium', {}, async ({ open }) => {
+  const page = await open();
+  await play(page, board('K', '', '*'));
+  await page.waitForTimeout(300);
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  assert.equal(await top(page), 'pause');
+  const before = await page.evaluate(() => kye.world().elapsed);
+  await page.waitForTimeout(500);
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: false, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  assert.equal(await page.evaluate(() => kye.world().elapsed), before);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+  const steps = await page.evaluate(() => kye.world().elapsed) - before;
+  assert(steps > 15 && steps < 60, steps + ' steps in half a second');
+}]);
+
+jobs.push(['editor: build, play, link, K64, file', 'chromium', { permissions: ['clipboard-read', 'clipboard-write'], acceptDownloads: true }, async ({ open }) => {
+  const page = await open();
+  await page.click('[data-go=editor]');
+  await page.click('#editor >> text=Play');
+  assert.equal(await top(page), 'editor', 'needs a diamond');
+  const b = await page.locator('#editor canvas').first().boundingBox();
+  const at = (x, y) => page.mouse.click(b.x + (x + 0.5) * b.width / 30, b.y + (y + 0.5) * b.height / 20);
+  await at(9, 9);
+  await at(5, 5); // Kye moves
+  await page.click('#items [aria-label=Diamond]');
+  await at(6, 5);
+  await at(0, 0); // not on the border
+  await page.click('#items [aria-label=Tracker]');
+  await at(20, 15);
+  await page.keyboard.press('Control+z');
+  const rows = await page.evaluate(() => kye.editor.level.rows);
+  assert.equal(rows.join('').replace(/[ 5]/g, ''), 'K*');
+  assert.equal(rows[5].slice(5, 7), 'K*');
+  await page.click('#editor button:text-is("Level")');
+  await page.getByLabel('Name').fill('Made <b>here</b>');
+  await page.getByLabel('Text at the end').fill('Yes!');
+  await page.click('text=Copy a link');
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  await page.click('text=Copy as K64');
+  const k64 = await page.evaluate(() => navigator.clipboard.readText());
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('text=Save as .kye')]);
+  assert.equal(download.suggestedFilename(), 'Made bhereb.kye');
+  await page.locator('#level-menu >> text="Save"').click();
+  await page.click('#editor >> text=Play');
+  await until(page, 'game');
+  await page.keyboard.press('ArrowRight');
+  await until(page, 'complete');
+  assert.match(await page.textContent('#complete'), /Yes!/);
+  await page.click('text=Back to the editor');
+  assert.equal(await top(page), 'editor');
+  assert.deepEqual(await best(page), {});
+
+  const other = await open(link.slice(link.indexOf('#')));
+  await until(other, 'game');
+  assert.equal(await other.textContent('#level-name'), 'Made <b>here</b>');
+  await other.keyboard.press('Escape');
+  await other.click('text=Main menu');
+  await other.click('[data-go=levels]');
+  await other.click('text="Open"');
+  await other.locator('.box input').fill(k64);
+  await other.click('.box >> text="Open"');
+  await until(other, 'game');
+  assert.equal(await other.textContent('#level-name'), 'Made <b>here</b>');
+  await other.keyboard.press('Escape');
+  await other.click('text=Main menu');
+  await other.click('[data-go=levels]');
+  await other.click('text="Open"');
+  const [chooser] = await Promise.all([other.waitForEvent('filechooser'), other.click('text=Choose a .kye file')]);
+  await chooser.setFiles(await download.path());
+  await until(other, 'game');
+  // Nonsense in a link says so.
+  const bad = await open('#level=AAAA');
+  assert.match(await bad.textContent('#note'), /does not hold a level/);
+}]);
+
+jobs.push(['settings: keys, dangers, erase', 'chromium', {}, async ({ open }) => {
+  const page = await open();
+  await finishFirst(page);
+  await page.click('text=Main menu');
+  await page.click('[data-go=settings]');
+  await page.click('[data-action=right]');
+  await page.keyboard.press('l');
+  assert.equal(await page.textContent('[data-action=right]'), 'L');
+  await page.getByLabel('Mark dangers').check();
+  await page.click('text=Erase progress');
+  await page.click('.box >> text=Erase >> nth=-1');
+  assert.deepEqual(await best(page), {});
+  await page.close();
+  const again = await open();
+  assert.deepEqual(await best(again), {});
+  await play(again, board('K', '', '*'));
+  await again.keyboard.press('l');
+  await again.waitForTimeout(100);
+  assert.equal(await again.evaluate(() => kye.world().kye.x), 2);
+}]);
+
+jobs.push(['controller', 'chromium', {}, async ({ open }) => {
+  const page = await open();
+  await page.evaluate(() => {
+    const pad = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false })) };
+    window.pad = pad;
+    navigator.getGamepads = () => [pad];
+    dispatchEvent(new Event('gamepadconnected'));
+  });
+  const press = async n => { await page.evaluate(n => { pad.buttons[n].pressed = true; }, n); await page.waitForTimeout(90); await page.evaluate(n => { pad.buttons[n].pressed = false; }, n); await page.waitForTimeout(90); };
+  await press(13); // down, to Levels
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.go), 'levels');
+  await press(0);
+  assert.equal(await top(page), 'levels');
+  await press(1);
+  assert.equal(await top(page), 'menu');
+  await play(page, board('K', '', '*'));
+  await press(15);
+  assert.equal(await page.evaluate(() => kye.world().kye.x), 2);
+  await press(9);
+  assert.equal(await top(page), 'pause');
+  await press(0);
+  assert.equal(await top(page), 'game');
+}]);
+
+jobs.push(['mouse: step and follow', 'chromium', {}, async ({ open }) => {
+  const page = await open();
+  await play(page, board('', '', 'K', '', '*'));
+  const b = await page.locator('#board').boundingBox();
+  const spot = (x, y) => [b.x + (x + 0.5) * b.width / 30, b.y + (19.5 - y) * b.height / 20];
+  await page.mouse.click(...spot(9, 16));
+  await page.waitForTimeout(100);
+  assert.deepEqual(await page.evaluate(() => [kye.world().kye.x, kye.world().kye.y]), [2, 16]);
+  await page.mouse.click(...spot(9, 12), { button: 'right' });
+  await page.waitForTimeout(1500);
+  assert.deepEqual(await page.evaluate(() => [kye.world().kye.x, kye.world().kye.y]), [9, 12]);
+}]);
+
+for (const [w, hh, touch] of [[320, 568, true], [390, 844, true], [844, 390, true], [768, 1024, true], [1366, 768, false], [2560, 1440, false], [3840, 2160, false]]) {
+  jobs.push([`fits ${w} × ${hh}`, 'chromium', { viewport: { width: w, height: hh }, hasTouch: touch, isMobile: touch, deviceScaleFactor: touch ? 3 : 1 }, async ({ open }) => {
+    const page = await open();
+    const fits = async what => {
+      const bad = await page.evaluate(() => [...document.querySelectorAll('button, canvas, h2, input, select')].filter(e => {
+        if (e.offsetParent === null || e.closest('.scroll, #items')) return false;
+        const r = e.getBoundingClientRect();
+        return r.width && (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1);
+      }).map(e => e.id || e.textContent || e.tagName));
+      assert.deepEqual(bad, [], what);
+      assert(await page.evaluate(() => [...document.querySelectorAll('.scroll')].every(e => e.scrollWidth <= e.clientWidth + 1)), what + ': wider than the screen');
+      if (shots) await page.screenshot({ path: `${shots}/${w}-${what}.png` });
+    };
+    await fits('menu');
+    for (const s of ['levels', 'settings', 'help', 'editor']) { await page.click(`[data-go=${s}]`); await fits(s); await page.keyboard.press('Escape'); }
+    await page.click('[data-go=play]');
+    await page.waitForTimeout(200);
+    await fits('game');
+    const share = await page.evaluate(() => { const r = document.getElementById('board').getBoundingClientRect(); return Math.max(r.width / innerWidth, r.height / innerHeight); });
+    assert(share > 0.7, 'the board fills ' + share);
+    await page.keyboard.press('Escape');
+    await fits('pause');
+  }]);
+}
+
+// Four at a time.
+const queue = jobs.slice();
+await Promise.all([0, 1, 2, 3].map(async () => { while (queue.length) await part(...queue.shift()); }));
+for (const b of Object.values(browsers)) await (await b).close();
+console.log(failed ? `${failed} FAILED, ${passed} passed` : `PASS ${passed}`);
+process.exit(failed ? 1 : 0);

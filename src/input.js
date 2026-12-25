@@ -60,7 +60,7 @@ export class Input {
 
   attach(board) {
     addEventListener('keydown', e => {
-      if (e.ctrlKey || e.metaKey || e.altKey || !this.playing()) return;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !this.playing()) return;
       const bits = DIAGONAL[e.code] && !this.map[e.code] ? DIAGONAL[e.code].reduce((b, d) => b | 1 << d, 0) : 0;
       const action = this.map[e.code];
       if (!bits && !action) return;

@@ -2,7 +2,7 @@ import { KINDS, BY_CODE, isWallCode } from './items.js';
 import { WIDTH, HEIGHT } from './level.js';
 
 // The rules. The world advances in steps of 1/60 second; nothing here reads a clock, draws or makes a sound.
-// `events` collects what happened in a step: ['diamond'], ['effect', x, y], ['ghost', x, y], ...
+// `events` holds what happened in the last step: ['diamond'], ['effect', x, y], ['ghost', x, y], ...
 
 export const STEPS_PER_SECOND = 60;
 
@@ -698,6 +698,7 @@ export class World {
     if (this.state !== 'playing') return;
     this.now = this.clock.next ? this.clock.next() : this.now + this.clock.tick;
     this.elapsed++;
+    this.events.length = 0;
     this.tickKye(input);
     if (this.running) {
       // New items think from the next step on.

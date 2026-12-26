@@ -24,7 +24,13 @@ export function showLevels(app) {
   list.append(...rows.map(r => r.row));
   const none = h('p', { hidden: true }, 'No level found.');
   list.append(none);
-  const search = h('input', { class: 'search', type: 'search', placeholder: 'Search', 'aria-label': 'Search levels', autocomplete: 'off', oninput() {
+  const search = h('input', { class: 'search', type: 'search', placeholder: 'Search', 'aria-label': 'Search levels', autocomplete: 'off', onkeydown(e) {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    s.querySelector('button').focus();
+  }, oninput() {
+    const pasted = /^\s*K64_\S+_K64\s*$/.test(search.value) && share.fromK64(search.value);
+    if (pasted) { app.onAccount = null; app.play(pasted, 'link'); return; }
     const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
     let any = false;
     for (const r of rows) {
@@ -132,14 +138,18 @@ export function showSettings(app) {
   };
   drawKeys();
 
-  const full = document.documentElement.requestFullscreen;
+  const full = document.documentElement.requestFullscreen && button('', 'blue', () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}));
+  const fullText = () => { full.textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen'; };
+  if (full) {
+    fullText();
+    document.onfullscreenchange = fullText;
+  }
   const body = h('div', { class: 'inner' },
     row('Sound', '', h('input', { type: 'range', min: 0, max: 100, step: 5, value: Math.round((s.volume === undefined ? 0.8 : s.volume) * 100), oninput: e => { set('volume', e.target.value / 100); sound.wake(); sound.play('diamond'); } })),
     row('Buttons on the screen', 'Swiping always works too.', choose('pad', s.pad || 'touch', [['touch', 'On touch screens'], ['always', 'Always'], ['never', 'Never']])),
-    row('Mark dangers', 'A red frame around every monster.', h('input', { type: 'checkbox', checked: !!s.marks, onchange: e => set('marks', e.target.checked) })),
     row('Movement', 'Fewer effects and nothing that spins or flips.', choose('motion', s.motion || 'system', [['system', 'Like this device'], ['full', 'All'], ['less', 'Less']])),
     h('div', { class: 'buttons' },
-      full && button('Full screen', 'blue', () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})),
+      full,
       install && button('Install the game', 'green', () => { install.prompt(); install = null; })),
     h('h3', {}, 'Keys'), keyRows,
     button('Standard keys', 'grey', () => { set('keys', undefined); drawKeys(); }),
@@ -192,6 +202,8 @@ export function showHelp(app) {
     h('p', {}, 'Mouse: a click is one step that way. The right button makes Kye follow the pointer, or stop.'),
     h('p', {}, 'Touch: swipe and hold to keep moving, change direction without lifting the finger, tap for one step, or use the buttons on the screen.'),
     h('p', {}, 'Controller: the stick or the direction pad. Start opens the menu, Y restarts.'),
+    h('p', {}, 'Main menu: R plays a random level.'),
+    h('p', {}, 'Editor: P plays the level, K copies it as text, Esc opens the menu. Page Up, Page Down, Tab, the mouse wheel or the shoulder buttons change the item. The right button removes an item, and putting the same item again turns it.'),
     h('h3', {}, 'Things'),
     HELP.map(([name, title, text]) => {
       const c = h('canvas', { 'aria-hidden': 'true' });

@@ -14,7 +14,6 @@ export class View {
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.sheet = sheet;
     this.size = 0;
-    this.marks = false; // rings around what kills
     this.calm = false;  // fewer effects
     this.dirty = new Uint8Array(WIDTH * HEIGHT);
     this.sparks = [];
@@ -77,7 +76,7 @@ export class View {
     const p = PICTURES[item.kind.name];
     let v = item.view;
     if (!v) {
-      v = item.view = { x: item.px, y: item.py, cell: -1, rot: 0, flip: 0, ring: false, born: this.time, turn: 0, turnAt: this.time, oldX: item.px, oldY: item.py, frame: 0 };
+      v = item.view = { x: item.px, y: item.py, cell: -1, rot: 0, flip: 0, born: this.time, turn: 0, turnAt: this.time, oldX: item.px, oldY: item.py, frame: 0 };
     }
     let x = item.px, y = item.py;
     if (p.smooth) {
@@ -105,11 +104,10 @@ export class View {
       while (this.time > v.turnAt + 0.1) { v.turnAt += 0.1; v.turn += 22.5; }
     }
     const rot = (((p.rot || 0) + item.rot + v.turn) % 360 + 360) % 360;
-    const ring = this.marks && item.kind.kills && !item.stuck;
-    const changed = x !== v.x || y !== v.y || cell !== v.cell || rot !== v.rot || flip !== v.flip || ring !== v.ring;
+    const changed = x !== v.x || y !== v.y || cell !== v.cell || rot !== v.rot || flip !== v.flip;
     if (changed) {
       v.oldX = v.x; v.oldY = v.y; v.oldRot = v.rot;
-      v.x = x; v.y = y; v.cell = cell; v.rot = rot; v.flip = flip; v.ring = ring;
+      v.x = x; v.y = y; v.cell = cell; v.rot = rot; v.flip = flip;
     }
     return changed;
   }
@@ -244,12 +242,6 @@ export class View {
       const e = v.rot % 90 ? 1 : 0;
       ctx.drawImage(this.pictures, v.cell % SHEET_COLUMNS * s + e, (v.cell / SHEET_COLUMNS | 0) * s + e, s - 2 * e, s - 2 * e, e - s / 2, e - s / 2, s - 2 * e, s - 2 * e);
       ctx.restore();
-    }
-    if (v.ring) {
-      const w = Math.max(1, Math.round(s / 9));
-      ctx.strokeStyle = '#d00000';
-      ctx.lineWidth = w;
-      ctx.strokeRect(Math.round(v.x * s) + w / 2, Math.round((HEIGHT - 1 - v.y) * s) + w / 2, s - w, s - w);
     }
   }
 

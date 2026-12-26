@@ -1,11 +1,11 @@
-// The game in real browsers, without a server part. Usage: run.mjs [picture folder]
+// The game in real browsers, without a server part. Usage: run.mjs [picture folder or -] [part of the names to run]
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import * as playwright from 'playwright';
 import { serve } from './serve.mjs';
 
 const root = path.join(import.meta.dirname, '../..');
-const shots = process.argv[2];
+const shots = process.argv[2] === '-' ? '' : process.argv[2], only = process.argv[3] || '';
 let failed = 0, passed = 0;
 const browsers = {};
 const browser = name => (browsers[name] ||= playwright[name].launch({ args: name === 'chromium' ? ['--autoplay-policy=no-user-gesture-required'] : [] }));
@@ -249,6 +249,8 @@ jobs.push(['editor to the menu and on, and the draft', 'chromium', {}, async ({ 
   await page.keyboard.press('Escape');
   await page.click('text=Back to the editor');
   await page.keyboard.press('Escape');
+  await until(page, 'level-menu');
+  await page.click('#level-menu >> text="Main menu"');
   await until(page, 'menu');
   await page.click('[data-go=play]');
   await until(page, 'game');
@@ -266,7 +268,7 @@ jobs.push(['editor to the menu and on, and the draft', 'chromium', {}, async ({ 
   assert(await page.evaluate(() => { const s = document.querySelector('#help .scroll'); return s.scrollTop > 300 && s.scrollTop < s.scrollHeight - s.clientHeight - 200; }));
 }]);
 
-jobs.push(['settings: keys, dangers, erase', 'chromium', {}, async ({ open }) => {
+jobs.push(['settings: keys, erase, full screen', 'chromium', {}, async ({ open }) => {
   const page = await open();
   await finishFirst(page);
   await page.click('text=Main menu');
@@ -274,7 +276,11 @@ jobs.push(['settings: keys, dangers, erase', 'chromium', {}, async ({ open }) =>
   await page.click('[data-action=right]');
   await page.keyboard.press('l');
   assert.equal(await page.textContent('[data-action=right]'), 'L');
-  await page.getByLabel('Mark dangers').check();
+  await page.click('text="Full screen"');
+  await page.waitForFunction(() => document.fullscreenElement);
+  await page.click('text="Leave full screen"');
+  await page.waitForFunction(() => !document.fullscreenElement);
+  await page.waitForSelector('text="Full screen"');
   await page.click('text=Erase progress');
   await page.click('.box >> text=Erase >> nth=-1');
   assert.deepEqual(await best(page), {});
@@ -324,6 +330,99 @@ jobs.push(['mouse: step and follow', 'chromium', {}, async ({ open }) => {
   assert.deepEqual(await page.evaluate(() => [kye.world().kye.x, kye.world().kye.y]), [9, 12]);
 }]);
 
+// What was played or drawn, counted from the outside.
+const listen = context => context.addInitScript(() => {
+  window.started = 0;
+  for (const type of [OscillatorNode, AudioBufferSourceNode]) { const start = type.prototype.start; type.prototype.start = function (...a) { started++; return start.apply(this, a); }; }
+});
+
+jobs.push(['every sound once, and the ghost fades', 'chromium', {}, async ({ open, context }) => {
+  await listen(context);
+  const page = await open();
+  const picture = () => page.evaluate(() => { const c = document.getElementById('board'), s = c.width / 30; return [...c.getContext('2d').getImageData(9 * s, 3 * s, s, s).data].reduce((a, b) => a + b, 0); });
+  await play(page, board('', '', 'Ke*', '', '*'));
+  await page.waitForTimeout(200);
+  const empty = await picture(), b = await page.locator('#board').boundingBox();
+  await page.keyboard.press('ArrowRight');
+  await page.waitForTimeout(600);
+  assert.equal(await page.evaluate(() => started), 1, 'the earth pops once');
+  await page.keyboard.press('ArrowRight');
+  await page.waitForTimeout(600);
+  assert.equal(await page.evaluate(() => started), 4, 'the diamond has three tones');
+  await page.mouse.click(b.x + 9.5 * b.width / 30, b.y + 3.5 * b.height / 20);
+  await page.waitForTimeout(50);
+  assert((await picture()) < empty, 'the ghost is there');
+  await page.waitForTimeout(1200);
+  assert.equal(await picture(), empty, 'the ghost is gone');
+  assert.equal(await page.evaluate(() => started), 4);
+}]);
+
+for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['one control is always chosen, and seen', engine, {}, async ({ open }) => {
+  const page = await open();
+  const chosen = () => page.evaluate(() => { const a = document.activeElement, s = getComputedStyle(a); return [a.dataset.go || a.textContent, s.outlineStyle, s.outlineWidth].join(' '); });
+  assert.equal(await chosen(), 'play solid 4px');
+  await page.hover('[data-go=levels]');
+  await page.waitForTimeout(100);
+  assert.equal(await chosen(), 'levels solid 4px');
+  await page.mouse.click(5, 5);
+  await page.waitForTimeout(50);
+  assert.equal(await chosen(), 'levels solid 4px', 'a click beside the buttons');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await chosen(), 'settings solid 4px');
+  // Finished with the mouse: the first button is chosen and seen, and a key held from the game moves nothing.
+  await page.evaluate(() => kye.playKey('first'));
+  await page.mouse.click(5, 300);
+  await page.keyboard.down('ArrowDown');
+  await page.evaluate(() => { const w = kye.world(); w.diamonds = 0; });
+  await until(page, 'complete');
+  await page.keyboard.down('ArrowDown');
+  assert.equal(await chosen(), 'Next level solid 4px');
+  await page.keyboard.up('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await chosen(), 'Play again solid 4px');
+  await page.keyboard.press('Escape');
+  assert.equal(await top(page), 'complete');
+  await page.click('#complete >> text="Levels"');
+  await page.locator('.level button').first().focus();
+  for (let n = 0; n < 3; n++) await page.keyboard.press('ArrowDown');
+  assert.equal(await page.evaluate(() => !!document.activeElement.closest('.locked')), false, 'locked levels are passed over');
+}]);
+
+jobs.push(['held keys go on after a restart, R and N', 'chromium', {}, async ({ open }) => {
+  const page = await open();
+  await page.keyboard.press('r');
+  await until(page, 'game');
+  await play(page, board('K', '', '*'));
+  await page.keyboard.down('ArrowRight');
+  await page.waitForTimeout(100);
+  await page.keyboard.press('r');
+  await page.waitForTimeout(500);
+  assert(await page.evaluate(() => kye.world().kye.x) > 4);
+  await page.keyboard.up('ArrowRight');
+  await page.keyboard.press('Escape');
+  await page.click('text=Main menu');
+  await page.click('[data-go=editor]');
+  await page.evaluate(() => { kye.editor.pick('diamond'); kye.editor.put({ x: 9, y: 9 }, 'put'); });
+  await page.keyboard.press('p');
+  await until(page, 'game');
+  await page.keyboard.press('n');
+  await until(page, 'editor');
+  // The same item again turns it.
+  await page.evaluate(() => kye.editor.pick('sliderup'));
+  const b = await page.locator('#editor canvas').first().boundingBox();
+  for (const want of 'urdlu') {
+    await page.mouse.click(b.x + 5.5 * b.width / 30, b.y + 5.5 * b.height / 20);
+    assert.equal(await page.evaluate(() => kye.editor.level.rows[5][5]), want);
+  }
+  await page.mouse.click(b.x + 5.5 * b.width / 30, b.y + 5.5 * b.height / 20, { button: 'right' });
+  assert.equal(await page.evaluate(() => kye.editor.level.rows[5][5]), ' ');
+  await page.click('#editor >> text="Back"');
+  await page.click('[data-go=levels]');
+  await page.fill('.search', await page.evaluate(() => 'K64_' + btoa(['PASTED', 'a', 'b', ...kye.editor.level.rows].join('\n')) + '_K64'));
+  await until(page, 'game');
+  assert.equal(await page.textContent('#level-name'), 'PASTED');
+}]);
+
 for (const [w, hh, touch] of [[320, 568, true], [390, 844, true], [844, 390, true], [768, 1024, true], [1366, 768, false], [2560, 1440, false], [3840, 2160, false]]) {
   jobs.push([`fits ${w} × ${hh}`, 'chromium', { viewport: { width: w, height: hh }, hasTouch: touch, isMobile: touch, deviceScaleFactor: touch ? 3 : 1 }, async ({ open }) => {
     const page = await open();
@@ -338,7 +437,7 @@ for (const [w, hh, touch] of [[320, 568, true], [390, 844, true], [844, 390, tru
       if (shots) await page.screenshot({ path: `${shots}/${w}-${what}.png` });
     };
     await fits('menu');
-    for (const s of ['levels', 'settings', 'help', 'editor']) { await page.click(`[data-go=${s}]`); await fits(s); await page.keyboard.press('Escape'); }
+    for (const s of ['levels', 'settings', 'help', 'editor']) { await page.click(`[data-go=${s}]`); await fits(s); await page.locator('.screen.full .top button').first().click(); }
     await page.click('[data-go=play]');
     await page.waitForTimeout(200);
     await fits('game');
@@ -350,7 +449,7 @@ for (const [w, hh, touch] of [[320, 568, true], [390, 844, true], [844, 390, tru
 }
 
 // Four at a time.
-const queue = jobs.slice();
+const queue = jobs.filter(j => j[0].includes(only));
 await Promise.all([0, 1, 2, 3].map(async () => { while (queue.length) await part(...queue.shift()); }));
 for (const b of Object.values(browsers)) await (await b).close();
 console.log(failed ? `${failed} FAILED, ${passed} passed` : `PASS ${passed}`);

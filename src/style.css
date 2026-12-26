@@ -7,8 +7,9 @@ button { cursor: pointer; touch-action: manipulation; border: 0; }
 button:disabled { opacity: .45; cursor: default; }
 [hidden] { display: none !important; }
 :focus { outline: 4px solid #1c7c00; outline-offset: 2px; }
-:focus:not(:focus-visible) { outline: none; }
-.pointed :focus { outline: 4px solid #1c7c00; }
+.scroll:focus:not(:focus-visible), canvas:focus:not(:focus-visible) { outline: none; }
+@media (hover: none) { canvas:focus { outline: none; } }
+@media (hover: hover) { button:not(:disabled):hover, a.b:hover { filter: brightness(1.06) saturate(1.25); } }
 
 /* The game */
 #game { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
@@ -96,6 +97,7 @@ button:disabled { opacity: .45; cursor: default; }
 .buttons > * { margin: 4px; }
 
 /* Editor */
+#editor .now { margin-left: 12px; }
 #editor .top { max-width: none; padding: 6px 10px; }
 #editor .area { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; }
 #editor .area canvas { touch-action: none; box-shadow: 0 0 0 1px #999; }
@@ -110,6 +112,7 @@ button:disabled { opacity: .45; cursor: default; }
 #note { position: absolute; left: 50%; bottom: 24px; max-width: 90vw; padding: 10px 20px; border-radius: 20px; background: #222; color: #fff; text-align: center; opacity: 0; transform: translateX(-50%); transition: opacity .2s; pointer-events: none; }
 #note.on { opacity: 1; }
 
+@media (max-width: 760px) { #editor .now { display: none; } }
 @media (max-width: 480px) {
   .tiles { grid-gap: 10px; }
   .tiles button { height: 104px; font-size: 16px; border-radius: 16px; }

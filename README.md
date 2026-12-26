@@ -23,9 +23,9 @@ Kye is a puzzle game by Colin Garbutt from 1992. You are the green circle. Colle
 | Touch | Swipe and hold, tap for one step, or the buttons on the screen | |
 | Controller | Stick or direction pad | Start menu, Y restarts |
 
-The keys can be changed in the settings. There you also find the sound volume, a red frame around everything that is dangerous, and less movement on the screen.
+The keys can be changed in the settings. There you also find the sound volume and less movement on the screen. On the main menu, R plays a random level.
 
-In the editor, P plays the level, Page Up and Page Down or the mouse wheel change the item, the right button removes one, and Ctrl+Z takes back the last change.
+In the editor, P plays the level and Esc opens its menu. Page Up and Page Down, Tab or the mouse wheel change the item, the right button removes one, putting the same item again turns it, K copies the level as text, and Ctrl+Z takes back the last change.
 
 ## Your data
 

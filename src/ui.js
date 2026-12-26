@@ -89,8 +89,9 @@ export function steer(way) {
   const top = current();
   if (!top) return;
   const active = document.activeElement;
-  if (way === 'back') { top.back(); return; }
+  if (way === 'back' || way === 'menu') { top.back(); return; }
   if (way === 'ok') { if (active && top.element.contains(active)) active.click(); return; }
+  if (!['up', 'down', 'left', 'right'].includes(way)) return;
   if (active && active.type === 'range' && (way === 'left' || way === 'right')) {
     active.value = +active.value + (way === 'left' ? -1 : 1) * (+active.step || 1);
     active.dispatchEvent(new Event('input', { bubbles: true }));
@@ -101,7 +102,7 @@ export function steer(way) {
     active.dispatchEvent(new Event('change', { bubbles: true }));
     return;
   }
-  const all = [...top.element.querySelectorAll('button:not(:disabled), input, select, a[href]')].filter(e => e.offsetParent !== null);
+  const all = [...top.element.querySelectorAll('button:not(:disabled):not([aria-disabled=true]), input, select, a[href]')].filter(e => e.offsetParent !== null);
   if (!active || !all.includes(active)) { if (all[0]) all[0].focus(); return; }
   const a = active.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
   const across = way === 'left' || way === 'right', sign = way === 'left' || way === 'up' ? -1 : 1;
@@ -132,14 +133,39 @@ export function steer(way) {
 
 const ARROWS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 export function attachKeys() {
+  let began = ''; // the key that was pressed while a screen was open
   addEventListener('keydown', e => {
+    if (!e.repeat) began = current() ? e.code : '';
     if (!current() || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target, writes = t.tagName === 'INPUT' && t.type !== 'checkbox' && t.type !== 'range';
     if (e.key === 'Escape') { e.preventDefault(); back(); return; }
     const way = ARROWS[e.key];
     if (!way || (writes && (way === 'left' || way === 'right')) || t.tagName === 'SELECT' || (t.type === 'range' && (way === 'left' || way === 'right'))) return;
     e.preventDefault();
-    steer(way);
+    if (!e.repeat || began === e.code) steer(way); // not a key still held from the game
+  });
+}
+
+// There is always one control that is chosen. The mouse chooses what it moves over, and a click beside the controls
+// leaves the choice as it is.
+export function attachPointer() {
+  const writes = e => e && e.tagName === 'INPUT' && e.type !== 'checkbox' && e.type !== 'range';
+  let x = -1, y = -1;
+  addEventListener('pointermove', e => {
+    if (e.pointerType === 'touch' || e.pointerType === 'pen' || (e.clientX === x && e.clientY === y)) return; // what moved was the page
+    x = e.clientX;
+    y = e.clientY;
+    if (e.buttons || !current() || writes(document.activeElement)) return;
+    const over = e.target.closest && e.target.closest('button:not(:disabled):not([aria-disabled=true]), a[href], select, input[type=range]');
+    if (over && over !== document.activeElement && current().element.contains(over) && !over.closest('#editor')) over.focus({ preventScroll: true });
+  });
+  addEventListener('focusout', e => {
+    const old = e.target;
+    if (e.relatedTarget || writes(old)) return;
+    setTimeout(() => {
+      const a = document.activeElement;
+      if ((!a || a === document.body) && current() && current().element.contains(old)) old.focus({ preventScroll: true });
+    });
   });
 }
 

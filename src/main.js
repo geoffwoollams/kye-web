@@ -35,6 +35,7 @@ const image = src => new Promise((ok, no) => {
 
 async function begin() {
   ui.attachKeys();
+  ui.attachPointer();
   ui.open($('menu'), { back: () => {} });
   let ready = prepare(), broken = false;
   const trouble = () => { broken = true; ui.note('The game could not be loaded. Check the connection and try again.'); };
@@ -175,6 +176,7 @@ function neighbour(step) {
 }
 
 function go(step) {
+  if (game.from === 'editor') { app.editor.back(); return; }
   if (!game.key) return;
   const key = neighbour(step);
   if (!key) return ui.note(step > 0 ? 'This is the last level.' : 'This is the first level.');
@@ -233,6 +235,7 @@ function pause() {
       button('Resume', 'green', resume, { 'data-first': true }),
       button('Restart', 'orange', restart),
       game.key && h('div', { class: 'pair' }, button('Previous', 'blue', () => go(-1), { disabled: !neighbour(-1) }), button('Next', 'blue', () => go(1), { disabled: !neighbour(1) || !app.store.unlocked(neighbour(1)) })),
+      game.key && button('Random', 'purple', ACTIONS.random),
       game.from === 'editor' ? button('Back to the editor', 'yellow', () => app.editor.back()) : button('Levels', 'blue', () => showLevels(app)),
       button('Settings', 'pink', () => showSettings(app)),
       button('Main menu', 'grey', toMenu)));
@@ -276,8 +279,8 @@ function ended() {
       button(won ? 'Play again' : 'Try again', won ? 'orange' : 'green', restart, { 'data-first': !next && game.from !== 'editor' }),
       game.from !== 'editor' && button('Levels', 'blue', () => showLevels(app)),
       button('Main menu', 'grey', toMenu)));
-  // Escape or a key that is still held from the game must not skip it at once.
-  ui.open(s, { back: toMenu });
+  // Only its buttons leave it: a key meant for the game must not skip it.
+  ui.open(s, { back: () => {} });
 }
 
 const SOUNDS = { diamond: 'diamond', pop: 'pop', death: 'death', blackhole: 'blackhole', boom: 'boom', kill: 'kill' };
@@ -334,7 +337,6 @@ input.toCell = (x, y) => {
 function applySettings() {
   const s = app.store.settings;
   sound.setVolume(s.volume === undefined ? 0.8 : s.volume);
-  view.marks = !!s.marks;
   view.calm = s.motion === 'less' || (s.motion !== 'full' && calmer.matches);
   view.all = true;
   input.setKeys(s.keys);
@@ -343,9 +345,14 @@ function applySettings() {
 
 function wire() {
   input.playing = () => running;
-  document.addEventListener('keydown', e => { if (e.key === 'Meta') input.release(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Meta') input.release(true); });
   input.onButton = b => ({ pause, restart, next: () => go(1), previous: () => go(-1) }[b]());
-  input.onMenu = way => { document.body.classList.add('pointed'); if (!app.editor.steer(way)) ui.steer(way); };
+  input.onMenu = way => { if (!app.editor.steer(way)) ui.steer(way); };
+  addEventListener('keydown', e => {
+    if (e.code !== 'KeyR' || e.repeat || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !ui.current() || ui.current().element !== $('menu')) return;
+    e.preventDefault();
+    ACTIONS.random();
+  });
   // Controllers send no events, so menus ask now and then, and only if there is one.
   let timer = 0;
   input.onPads = () => {
@@ -353,7 +360,7 @@ function wire() {
     if (input.pads) timer = setInterval(() => { if (!running && !document.hidden) input.poll(performance.now()); }, 33);
   };
   $('menu-button').addEventListener('click', () => (running ? pause() : 0));
-  addEventListener('pointerdown', () => { document.body.classList.remove('pointed'); sound.wake(); }, true);
+  addEventListener('pointerdown', () => { sound.wake(); }, true);
   addEventListener('keydown', () => sound.wake(), true);
   addEventListener('resize', resize);
   touch.addEventListener && touch.addEventListener('change', resize);

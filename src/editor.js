@@ -11,8 +11,14 @@ const PALETTE = ['', ...Object.values(KINDS).filter(k => k.code).map(k => k.name
 const empty = () => {
   const rows = [];
   for (let y = 0; y < HEIGHT; y++) rows.push(y === 0 || y === HEIGHT - 1 ? '5'.repeat(WIDTH) : '5' + ' '.repeat(WIDTH - 2) + '5');
-  return { name: '', hint: '', message: '', rows };
+  rows[1] = '5'.padEnd(15) + 'K'.padEnd(14) + '5';
+  return { name: 'MYLEVEL', hint: 'Good luck!', message: 'Yay you completed the level!', rows };
 };
+
+// Putting the same item on its place again turns it.
+const TURNS = ['stickerlr stickertb', 'bouncerright bouncerdown bouncerleft bouncerup', 'sliderright sliderdown sliderleft sliderup',
+  'rockyright rockydown rockyleft rockyup', 'clocker anticlocker', 'doorlr doorrl doorud doordu', 'timer3 timer4 timer5 timer6 timer7 timer8 timer9'].map(t => t.split(' '));
+const turned = name => { const t = TURNS.find(names => names.includes(name)); return t && t[(t.indexOf(name) + 1) % t.length]; };
 
 export class Editor {
   constructor(app) {
@@ -22,6 +28,7 @@ export class Editor {
     this.item = 'kye';
     this.fit = null;
     this.cursor = null;
+    this.erased = false; // at the cursor, where the chosen item is shown otherwise
     this.undone = [];
     this.done = [];
   }
@@ -55,15 +62,16 @@ export class Editor {
     const c = this.canvas = h('canvas', { tabindex: 0, 'data-first': true, 'aria-label': 'The level. Arrow keys move, Space puts the chosen item.' });
     this.count = h('span', {});
     this.title = h('h2', {});
+    this.now = h('span', { class: 'now' });
     this.buttons = {};
     const items = h('div', { id: 'items', role: 'toolbar', 'aria-label': 'Items' }, PALETTE.map(name => {
       const icon = h('canvas', {});
       if (name) drawIcon(icon, this.app.sheet, name, 32);
-      const label = name ? KINDS[name].nice : 'Nothing';
+      const label = name ? KINDS[name].nice : 'Eraser';
       return this.buttons[name] = h('button', { type: 'button', title: label, 'aria-label': label, onclick: () => this.pick(name) }, icon);
     }));
     this.section = h('section', { id: 'editor', class: 'screen full', role: 'dialog', 'aria-label': 'Editor' },
-      h('div', { class: 'top' }, button('Back', 'grey', () => ui.back()), this.title, this.count, h('span', {}, '\u00a0'), button('Undo', 'grey', () => this.undo()), h('span', {}, '\u00a0'), button('Level', 'yellow', () => this.menu()), h('span', {}, '\u00a0'), button('Play', 'green', () => this.play())),
+      h('div', { class: 'top' }, button('Back', 'grey', () => this.close()), this.title, this.count, this.now, h('span', {}, '\u00a0'), button('Undo', 'grey', () => this.undo()), h('span', {}, '\u00a0'), button('Level', 'yellow', () => this.menu()), h('span', {}, '\u00a0'), button('Play', 'green', () => this.play())),
       h('div', { class: 'area' }, c), items);
     let drag = false;
     const at = e => {
@@ -77,12 +85,13 @@ export class Editor {
       c.setPointerCapture(e.pointerId);
       this.remember();
       drag = e.button === 2 ? 'clear' : 'put';
-      this.put(at(e), drag);
+      this.point(e.pointerType === 'mouse' ? at(e) : null);
+      this.put(at(e), drag, true);
     });
     c.addEventListener('pointermove', e => {
       const p = at(e);
+      this.point(e.pointerType === 'mouse' ? p : null);
       if (drag) this.put(p, drag);
-      else this.point(e.pointerType === 'mouse' ? p : null);
     });
     for (const t of ['pointerup', 'pointercancel']) c.addEventListener(t, () => { if (drag) { drag = false; this.keep(); } });
     c.addEventListener('pointerleave', () => { if (!drag) this.point(null); });
@@ -90,9 +99,13 @@ export class Editor {
     this.section.addEventListener('keydown', e => {
       if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); this.undo(e.shiftKey); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const way = { KeyW: 'up', KeyA: 'left', KeyS: 'down', KeyD: 'right' }[e.code];
       if (e.code === 'KeyP') this.play();
+      else if (e.code === 'KeyK') this.copy();
       else if (e.key === 'PageDown' || e.key === 'PageUp') this.turn(e.key === 'PageDown' ? 1 : -1);
       else if (e.target !== c) return;
+      else if (e.key === 'Tab') this.turn(e.shiftKey ? -1 : 1);
+      else if (way) this.steer(way);
       else if (e.key.startsWith('Arrow')) this.steer(e.key.slice(5).toLowerCase());
       else if (e.key === ' ' || e.key === 'Enter') this.stamp('put');
       else if (e.key === 'Delete' || e.key === 'Backspace') this.stamp('clear');
@@ -102,10 +115,16 @@ export class Editor {
     removeEventListener('resize', this.fit);
     this.fit = () => this.resize();
     addEventListener('resize', this.fit);
-    ui.open(this.section, { first: c, back: () => { removeEventListener('resize', this.fit); this.keep(); ui.close(); } });
+    ui.open(this.section, { first: c, back: () => this.menu() });
     this.pick(this.item);
     this.resize();
     this.info();
+  }
+
+  close() {
+    removeEventListener('resize', this.fit);
+    this.keep();
+    ui.close();
   }
 
   resize() {
@@ -121,12 +140,13 @@ export class Editor {
 
   draw(only) {
     const ctx = this.canvas.getContext('2d'), s = this.size;
+    const c = this.cursor, here = c && (!only || (only.x === c.x && only.y === c.y));
     drawLevel(ctx, this.app.sheet, this.level, s, only);
+    if (here && !this.erased && this.allowed(c)) drawLevel(ctx, this.app.sheet, { rows: { [c.y]: { [c.x]: this.item ? KINDS[this.item].code : ' ' } } }, s, c);
     ctx.strokeStyle = 'rgba(0, 0, 0, .13)';
     ctx.lineWidth = 1;
     for (let y = 0; y < HEIGHT; y++) for (let x = 0; x < WIDTH; x++) if (!only || (only.x === x && only.y === y)) ctx.strokeRect(x * s + 0.5, y * s + 0.5, s - 1, s - 1);
-    const c = this.cursor;
-    if (c && (!only || (only.x === c.x && only.y === c.y))) {
+    if (here) {
       const w = Math.max(2, Math.round(s / 8));
       ctx.strokeStyle = '#1c7c00';
       ctx.lineWidth = w;
@@ -139,6 +159,7 @@ export class Editor {
     if (p && (p.x < 0 || p.y < 0 || p.x >= WIDTH || p.y >= HEIGHT)) p = null;
     if ((old && old.x) === (p && p.x) && (old && old.y) === (p && p.y)) return;
     this.cursor = p;
+    this.erased = false;
     if (old) this.draw(old);
     if (p) this.draw(p);
   }
@@ -152,6 +173,9 @@ export class Editor {
     this.item = name;
     for (const n in this.buttons) this.buttons[n].setAttribute('aria-pressed', String(n === name));
     this.buttons[name].scrollIntoView({ block: 'nearest' });
+    this.now.textContent = name ? KINDS[name].nice : 'Eraser';
+    this.erased = false;
+    if (this.cursor && this.size) this.draw(this.cursor);
   }
 
   turn(way) { this.pick(PALETTE[(PALETTE.indexOf(this.item) + way + PALETTE.length) % PALETTE.length]); }
@@ -160,10 +184,12 @@ export class Editor {
   steer(way) {
     if (!this.shown) return false;
     if (way === 'before' || way === 'after') this.turn(way === 'after' ? 1 : -1);
-    else if (document.activeElement !== this.canvas || way === 'back') return false;
-    else if (way === 'ok') this.stamp('put');
+    else if (way === 'menu') this.menu();
+    else if (document.activeElement !== this.canvas) return false;
+    else if (way === 'ok' || way === 'put') this.stamp('put');
+    else if (way === 'back' || way === 'erase') this.stamp('clear');
     else {
-      const c = this.cursor || { x: 14, y: 9 }, dx = { left: -1, right: 1 }[way] || 0, dy = { up: -1, down: 1 }[way] || 0;
+      const c = this.cursor || { x: 15, y: 1 }, dx = { left: -1, right: 1 }[way] || 0, dy = { up: -1, down: 1 }[way] || 0;
       if (c.y === 0 && dy < 0 && this.cursor) { ui.steer('up'); return true; }
       this.point({ x: Math.min(WIDTH - 1, Math.max(0, c.x + dx)), y: Math.min(HEIGHT - 1, Math.max(0, c.y + dy)) });
     }
@@ -173,16 +199,28 @@ export class Editor {
   stamp(how) {
     if (!this.cursor) return;
     this.remember();
-    this.put(this.cursor, how);
+    this.put(this.cursor, how, true);
     this.keep();
   }
 
-  put({ x, y }, how) {
-    if (!(x >= 0 && y >= 0 && x < WIDTH && y < HEIGHT)) return;
+  // On the border only walls can be put, or taken away.
+  allowed({ x, y }) {
     const border = x === 0 || y === 0 || x === WIDTH - 1 || y === HEIGHT - 1;
-    const code = how === 'clear' || !this.item ? ' ' : KINDS[this.item].code;
-    if (border && code !== ' ' && !isWallCode(code)) return;
-    if (this.level.rows[y][x] === code) return;
+    return !border || (this.item !== '' && isWallCode(KINDS[this.item].code));
+  }
+
+  // again: the same item once more turns it.
+  put({ x, y }, how, again) {
+    if (!(x >= 0 && y >= 0 && x < WIDTH && y < HEIGHT)) return;
+    if (!this.allowed({ x, y })) return;
+    let code = how === 'clear' || !this.item ? ' ' : KINDS[this.item].code;
+    if (this.level.rows[y][x] === code) {
+      const next = again && how === 'put' && turned(this.item);
+      if (!next) return;
+      this.pick(next);
+      code = KINDS[next].code;
+    }
+    this.erased = how === 'clear';
     const write = (cx, cy, c) => {
       const r = this.level.rows[cy];
       this.level.rows[cy] = r.slice(0, cx) + c + r.slice(cx + 1);
@@ -217,6 +255,8 @@ export class Editor {
     const draft = share.toLink(this.level);
     this.app.store.change(() => { this.app.store.settings.draft = draft; });
   }
+
+  copy() { if (this.ready()) ui.copy(share.toK64(this.level), 'The level was copied.'); }
 
   ready() {
     if (countDiamonds(this.level)) return true;
@@ -275,10 +315,11 @@ export class Editor {
       h('div', { class: 'buttons' },
         button('Save', 'green', saveHere), button('My levels', 'blue', list),
         button('Copy a link', 'purple', () => this.ready() && ui.copy(location.origin + location.pathname + '#level=' + share.toLink(this.level), 'The link was copied.')),
-        button('Copy as K64', 'purple', () => this.ready() && ui.copy(share.toK64(this.level), 'The level was copied.')),
+        button('Copy as K64', 'purple', () => this.copy()),
         button('Save as .kye', 'yellow', () => this.ready() && download([this.level])),
         button('Open', 'yellow', () => this.leave(() => openAny(app, level => { close(); replace(level); }))),
         button('New', 'orange', () => this.leave(() => { close(); replace(empty()); })),
-        button('Done', 'grey', close)))), { back: close, over: true });
+        button('Main menu', 'grey', () => { ui.close(); this.close(); }),
+        button('Done', 'grey', close, { 'data-first': true })))), { back: close, over: true });
   }
 }

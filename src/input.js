@@ -18,7 +18,7 @@ export class Input {
     this.pressed = 0;
     this.pointer = { x: 0, y: 0, click: false, toggle: false };
     this.onButton = () => {};     // restart, next, previous, pause
-    this.onMenu = () => {};       // a direction, 'ok' or 'back', while a menu is open
+    this.onMenu = () => {};       // a direction, 'ok', 'back', 'menu' and so on, while a menu is open
     this.playing = () => false;
     this.toCell = () => ({ x: 0, y: 0 });
     this.pads = 0;
@@ -43,8 +43,9 @@ export class Input {
     else delete this.sources[source];
   }
 
-  release() {
-    this.sources = {};
+  // Keys and sticks that are held go on counting in the next level. all: forget them too.
+  release(all) {
+    for (const s in this.sources) if (all || s === 'finger' || s === 'thumb') delete this.sources[s];
     this.pressed = 0;
     this.pointer.click = this.pointer.toggle = false;
     this.finger = null;
@@ -60,18 +61,24 @@ export class Input {
 
   attach(board) {
     addEventListener('keydown', e => {
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !this.playing()) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const bits = DIAGONAL[e.code] && !this.map[e.code] ? DIAGONAL[e.code].reduce((b, d) => b | 1 << d, 0) : 0;
       const action = this.map[e.code];
       if (!bits && !action) return;
+      if (!this.playing()) {
+        const way = bits || (action in DIRECTIONS ? 1 << DIRECTIONS[action] : 0);
+        if (way && !e.repeat && !/^(INPUT|SELECT)$/.test(e.target.tagName)) this.sources[e.code] = way;
+        return;
+      }
+      if (e.defaultPrevented) return;
       e.preventDefault();
       if (e.repeat) return;
       if (bits) this.hold(e.code, bits);
       else if (action in DIRECTIONS) this.hold(e.code, 1 << DIRECTIONS[action]);
       else this.onButton(action);
     });
-    addEventListener('keyup', e => (e.key === 'Meta' ? this.release() : this.hold(e.code, 0)));
-    addEventListener('blur', () => this.release());
+    addEventListener('keyup', e => (e.key === 'Meta' ? this.release(true) : this.hold(e.code, 0)));
+    addEventListener('blur', () => this.release(true));
 
     // Mouse: a click is one step that way, the right button makes Kye follow. Touch: a tap is one step, and a finger
     // that slides is held like a key, in the direction of its last move.
@@ -164,7 +171,9 @@ export class Input {
       }
       if (on(0)) buttons.a = true;
       if (on(1)) buttons.b = true;
+      if (on(2) || on(6)) buttons.x = true;
       if (on(3)) buttons.y = true;
+      if (on(7)) buttons.put = true;
       if (on(4)) buttons.l = true;
       if (on(5)) buttons.r = true;
       if (on(8) || on(9)) buttons.start = true;
@@ -175,6 +184,8 @@ export class Input {
       if (hit('start') || hit('b')) this.onButton('pause');
       else if (hit('y')) this.onButton('restart');
     } else {
+      if (bits) this.sources.pad = bits;
+      else delete this.sources.pad;
       const fresh = bits & ~(old.bits || 0);
       if (fresh) this.repeatAt = now + 400;
       if (fresh || (bits && now > this.repeatAt)) {
@@ -182,7 +193,10 @@ export class Input {
         for (const d of [UP, DOWN, LEFT, RIGHT]) if (bits >> d & 1) { this.onMenu(['up', 'down', 'left', 'right'][d]); break; }
       }
       if (hit('a')) this.onMenu('ok');
-      if (hit('b') || hit('start')) this.onMenu('back');
+      if (hit('b')) this.onMenu('back');
+      if (hit('start')) this.onMenu('menu');
+      if (hit('x')) this.onMenu('erase');
+      if (hit('put')) this.onMenu('put');
       if (hit('l')) this.onMenu('before');
       if (hit('r')) this.onMenu('after');
     }

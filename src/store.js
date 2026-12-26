@@ -84,10 +84,10 @@ export class Store {
     return kept;
   }
 
-  // Writes the cookie if it says something else. Returns whether it did.
-  bake() {
+  // Writes the cookie if it says something else, or always, so that it lasts longer again. Returns whether it did.
+  bake(always) {
     const value = pack(this.best, this.last && this.last.key, this.keys);
-    if (cookie() === value) return false;
+    if (cookie() === value && !always) return false;
     try { document.cookie = `${COOKIE}=${value}; path=${folder()}; max-age=${DAYS * 86400}; samesite=lax${location.protocol === 'https:' ? '; secure' : ''}`; } catch (e) { /* cookies are off */ }
     return cookie() === value;
   }
@@ -95,6 +95,8 @@ export class Store {
   finish(key, ms) {
     let better = false;
     this.change(() => { better = this.merge({ [key]: ms }); });
+    // Asks not to be cleared when space runs out. Firefox would ask the player, and there it is rarely needed.
+    if (navigator.storage && navigator.storage.persist && !/Firefox/.test(navigator.userAgent)) navigator.storage.persist().catch(() => {});
     return better;
   }
 

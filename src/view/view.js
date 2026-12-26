@@ -155,6 +155,7 @@ export class View {
     }
     this.drawn.length = kept;
     this.effects(dt, world);
+    this.light(world);
 
     if (this.all) {
       this.dirty.fill(1);
@@ -187,6 +188,22 @@ export class View {
       if (f) this.mark(f.x, f.y);
       this.follow = f ? { x: f.x, y: f.y } : null;
     }
+  }
+
+  // In the dark everything changes with every move of Kye.
+  light(world) {
+    const v = world.sight && world.kye.view, old = this.lamp;
+    const lamp = this.lamp = v ? { x: v.x, y: v.y, far: world.sight } : null;
+    if (!lamp !== !old || (lamp && (lamp.x !== old.x || lamp.y !== old.y || lamp.far !== old.far))) this.all = true;
+  }
+
+  dark() {
+    const { ctx, size: s, lamp } = this, x = (lamp.x + 0.5) * s, y = (HEIGHT - 0.5 - lamp.y) * s;
+    const fade = ctx.createRadialGradient(x, y, (lamp.far + 0.6) * s, x, y, (lamp.far + 1.4) * s);
+    fade.addColorStop(0, 'rgba(12,12,28,0)');
+    fade.addColorStop(1, 'rgb(12,12,28)');
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, 0, WIDTH * s, HEIGHT * s);
   }
 
   paint() {
@@ -222,6 +239,7 @@ export class View {
     ctx.globalAlpha = 1;
     if (above) for (const item of this.drawn) if (item.kind.door && this.covers(item.view.x, item.view.y)) this.picture(item.view);
     for (const p of this.sparks) this.burst(p);
+    if (this.lamp) this.dark();
     ctx.restore();
   }
 

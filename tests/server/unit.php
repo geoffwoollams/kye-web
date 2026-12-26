@@ -23,7 +23,7 @@ array_walk_recursive($example, static function (mixed $value, string|int $key) u
     }
 });
 $check('the example configuration has no secrets', $filled === []);
-$check('the example configuration has every setting', array_keys($example) === ['origin', 'base', 'db', 'app_key', 'providers', 'events']);
+$check('the example configuration has every setting', array_keys($example) === ['origin', 'base', 'db', 'app_key', 'providers', 'events', 'replays']);
 $check('the example site is example.com', $example['origin'] === 'https://example.com' && $example['base'] === '/game/');
 
 putenv('KYE_CONFIG=/tmp/kye-config.php');

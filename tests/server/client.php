@@ -224,7 +224,7 @@ if ($argv[1] !== 'main') {
         $a = $b->get($path);
         check("$argv[1]: GET $path", is_error($a, 503, 'unavailable') && microtime(true) - $start < 60, $a);
     }
-    foreach (['sync.php', 'logout.php', 'unlink.php', 'delete.php', 'report.php'] as $path) {
+    foreach (['sync.php', 'logout.php', 'unlink.php', 'delete.php', 'report.php', 'replay.php'] as $path) {
         $a = $b->post($path, ['message' => 'x', 'levels' => new stdClass()]);
         check("$argv[1]: POST $path", is_error($a, 503, 'unavailable'), $a);
     }
@@ -237,7 +237,7 @@ $levels = require '/srv/game/api/lib/levels.php';
 echo "# Guest\n";
 $b = new Browser();
 $a = $b->get('session.php');
-check('a guest has no user', $a->status === 200 && $a->json() === ['user' => null, 'providers' => ['google', 'microsoft', 'discord'], 'csrf' => null, 'events' => '/events'], $a);
+check('a guest has no user', $a->status === 200 && $a->json() === ['user' => null, 'providers' => ['google', 'microsoft', 'discord'], 'csrf' => null, 'events' => '/events', 'replays' => true], $a);
 check('a guest gets no cookie', !isset($a->headers['set-cookie']));
 check('headers of an answer', $a->header('cache-control') === 'no-store' && $a->header('x-content-type-options') === 'nosniff'
     && str_starts_with((string) $a->header('content-security-policy'), "default-src 'none'") && $a->header('referrer-policy') === 'no-referrer'
@@ -694,6 +694,42 @@ check('a report is a POST', $guest->get('report.php')->status === 405);
 check('none of these was kept', number('SELECT COUNT(*) FROM bug_reports') === $reports);
 check('the longest report', $guest->post('report.php', ['message' => str_repeat('😀', 4000), 'details' => str_repeat('é', 2000)], $own)->status === 200 && mb_strlen($last()[0]) === 4000);
 
+echo "# Replays\n";
+fresh_limits();
+$count_up = static function (int $v): string { $s = ''; while ($v > 127) { $s .= chr($v % 128 + 128); $v = intdiv($v, 128); } return $s . chr($v); };
+$replay = static function (string $key, int $steps, int $flags = 1, string $input = "\x05\x0a", int $version = 1) use ($count_up): string {
+    $s = chr($version) . chr($flags) . "\0\0\0\x07" . $count_up($steps) . $count_up(1790000000);
+    foreach (['3.1.0016', $key, 'the level as in a link, which is longer than this'] as $part) { $s .= $count_up(strlen($part)) . $part; }
+    return rtrim(strtr(base64_encode($s . $input), '+/', '-_'), '=');
+};
+$send = static fn(int $who, string $text) => $guest->post('replay.php', ['pid' => md5((string) $who), 'replay' => $text], $own);
+$times = static fn(string $where = 'hidden = 0') => array_column(sql("SELECT best_ms FROM replays WHERE level_key = 'first' AND $where ORDER BY best_ms"), 0);
+for ($i = 1; $i <= 12; $i++) {
+    $a = $send($i, $replay('first', 6000 - 60 * $i));
+}
+check('replays are taken', $a->status === 200 && $a->json() === ['ok' => true], $a);
+check('the ten fastest stay', $times() === range(88000, 97000, 1000), $times());
+$send(12, $replay('first', 5400));
+$send(20, $replay('first', 5880));
+check('slower ones change nothing', $times() === range(88000, 97000, 1000), $times());
+$send(3, $replay('first', 600, 1, "\x05\x0b"));
+$send(12, $replay('first', 60));
+check('a better one replaces the own one', array_slice($times(), 0, 3) === [1000, 10000, 89000] && count($times()) === 10, $times());
+check('it is kept as it was sent', sql("SELECT replay FROM replays WHERE level_key = 'first' AND best_ms = 10000")[0][0] === $replay('first', 600, 1, "\x05\x0b"));
+sql("UPDATE replays SET hidden = 1 WHERE best_ms = 1000");
+$send(12, $replay('first', 30));
+check('one that was taken out does not come back', $times('hidden = 1') === [1000] && $times()[0] === 10000, $times());
+$rows = number('SELECT COUNT(*) FROM replays');
+foreach (['lost' => $replay('first', 60, 0), 'with cheats' => $replay('first', 60, 3), 'an unknown level' => $replay('nonsense', 60), 'no input' => $replay('first', 60, 1, ''), 'no steps' => $replay('first', 0),
+    'another format' => $replay('first', 60, 1, 'x', 2), 'cut off' => substr($replay('first', 60), 0, 60), 'too long' => $replay('first', 60, 1, str_repeat('x', 46000)), 'nonsense' => str_repeat('_', 500), 'other characters' => $replay('first', 60) . '%'] as $what => $text) {
+    check("refused: $what", is_error($a = $send(50, $text), 400, 'bad-request'), $a);
+}
+foreach (['{}', '{"pid":5,"replay":[]}', json_encode(['pid' => 'x', 'replay' => $replay('first', 60)])] as $i => $body) {
+    check("replay $i is refused", is_error($a = $guest->post('replay.php', $body, $own), 400, 'bad-request'), $a);
+}
+check('a replay from another site is refused', is_error($a = $guest->post('replay.php', '{}', ['Content-Type: application/json', 'Origin: https://evil.example']), 403, 'origin'), $a);
+check('none of these was kept', number('SELECT COUNT(*) FROM replays') === $rows);
+
 echo "# Files\n";
 $guest = new Browser();
 $paths = [
@@ -757,6 +793,7 @@ check('delete', $many(static fn() => $b->post('delete.php', '{}'), 10));
 check('unlink', $many(static fn() => $b->post('unlink.php', '{}'), 30));
 check('export', $many(static fn() => $b->get('export.php'), 20));
 check('report', $many(static fn() => $guest->post('report.php', '{"message":"x"}', $own), 10));
+check('replay', $many(static fn() => $guest->post('replay.php', '{}', $own), 200));
 fresh_limits();
 $b->get('login.php?provider=google');
 check('no address is stored', number('SELECT COUNT(*) FROM rate_limits WHERE LENGTH(bucket) = 32') === 1);

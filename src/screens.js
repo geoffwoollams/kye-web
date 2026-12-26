@@ -5,11 +5,12 @@ import { DEFAULT_KEYS } from './input.js';
 import { NAMES, machine } from './account.js';
 import * as share from './share.js';
 import * as sound from './sound.js';
+import * as replays from './replay.js';
 
 // ---- The list of levels -------------------------------------------------------------------------------------------
 
 export function showLevels(app) {
-  const { store, keys } = app, list = h('div', { class: 'inner' });
+  const { store, keys } = app, list = h('div', { class: 'inner' }), watched = new Set(replays.kept().map(r => r.key));
   const rows = keys.map((key, n) => {
     const text = app.levels[key], a = text.indexOf('\n'), title = text.slice(0, a), hint = text.slice(a + 1, text.indexOf('\n', a + 1));
     const open = store.unlocked(key), best = store.best[key];
@@ -18,6 +19,7 @@ export function showLevels(app) {
         h('span', { class: 'n' }, String(n + 1)),
         h('span', { class: 't' }, h('b', {}, title), h('span', {}, hint)),
         h('span', { class: 'time' }, best ? ui.time(best) : open ? '' : h('span', { role: 'img', 'aria-label': 'Locked' }, '🔒'))),
+      watched.has(key) && button('Replay', 'pink', () => showReplays(app, key), { 'aria-label': 'Replays of ' + title }),
       open && button('Edit', 'yellow', () => app.edit(key), { 'aria-label': 'Edit ' + title }));
     return { row, find: `${n + 1} ${title} ${hint}`.toLowerCase(), key };
   });
@@ -42,13 +44,53 @@ export function showLevels(app) {
   } });
   const done = keys.filter(k => store.best[k]).length;
   const s = ui.screen('levels', 'Levels', { right: h('span', {}, `${done} / ${keys.length}`) },
-    h('div', { class: 'top' }, search, button('Open', 'yellow', () => openAny(app), { 'aria-label': 'Open a level file or text', class: 'b yellow' })),
+    h('div', { class: 'top' }, search, button('Replays', 'pink', () => showReplays(app)), button('Open', 'yellow', () => openAny(app), { 'aria-label': 'Open a level file or text', class: 'b yellow' })),
     h('div', { class: 'scroll' }, list));
   const at = Math.max(0, keys.indexOf(store.last ? store.last.key : ''));
   // Another device may have opened more.
   app.onAccount = () => { if (ui.current() && ui.current().element === s && keys.filter(k => store.best[k]).length > done) { ui.close(); showLevels(app); } };
   ui.open(s, { back: () => { app.onAccount = null; ui.close(); }, first: rows[at].row.firstElementChild });
   rows[at].row.scrollIntoView({ block: 'center' });
+}
+
+export function download(name, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  h('a', { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+export const saveReplay = r => download(`${share.fileName(r.level.name)} ${ui.time(replays.milliseconds(r.steps)).replace(/:/g, '-')}.kyereplay`, replays.toText(r) + '\n');
+
+// The replays kept in this browser, of one level or all.
+export function showReplays(app, key) {
+  const list = h('div', { class: 'inner' });
+  const more = k => {
+    const r = replays.fromCode(k.code), act = (text, look, what) => button(text, look, () => { ui.close(); what(); });
+    if (!r) return replays.drop(k.code), draw();
+    ui.open(h('section', { class: 'screen center', role: 'dialog', 'aria-label': 'Replay' }, h('div', { class: 'box' }, h('h3', {}, k.name || 'No name'), h('div', { class: 'stack' },
+      act('Save as a file', 'blue', () => saveReplay(r)),
+      k.code.length < 30000 && act('Copy a link', 'purple', () => ui.copy(location.origin + location.pathname + '#replay=' + k.code, 'The link was copied.')),
+      act('Delete', 'orange', async () => {
+        if (!await ui.ask('Delete the replay?', k.name, [['Keep', 'green', false], ['Delete', 'orange', true]])) return;
+        replays.drop(k.code);
+        draw();
+      }),
+      button('Cancel', 'grey', ui.close)))), { over: true });
+  };
+  const draw = () => {
+    const all = replays.kept().filter(k => !key || k.key === key);
+    fill(list, ...(all.length ? all.map(k => h('div', { class: 'level' },
+      h('button', { type: 'button', onclick: () => { const r = replays.fromCode(k.code); if (r) app.watch(r); else ui.note('This replay cannot be read.'); } },
+        h('span', { class: 't' }, h('b', {}, k.name || 'No name'), h('span', {}, `${k.won ? 'Completed' : 'Lost'}${k.cheated ? ', with cheats' : ''}, ${new Date(k.at * 1000).toLocaleString()}`)),
+        h('span', { class: 'time' }, ui.time(replays.milliseconds(k.steps)))),
+      button('More', 'yellow', () => more(k), { 'aria-label': 'More for ' + k.name })))
+      : [h('p', {}, 'No replays yet. After a level, choose Save replay. A replay from somebody else can be opened under Levels, Open.')]));
+    const b = s.querySelector('.level button') || s.querySelector('button');
+    if (ui.current() && ui.current().element === s) b.focus();
+  };
+  const s = ui.screen('replays', 'Replays', {}, h('div', { class: 'scroll' }, list));
+  draw();
+  ui.open(s, { first: s.querySelector('.level button') });
 }
 
 export function pickFile(accept) {
@@ -58,7 +100,7 @@ export function pickFile(accept) {
   });
 }
 
-// A .k64 or .kye file or K64 text from somewhere else. then: what happens with the level that was chosen. more: another button.
+// A .k64 or .kye file, K64 text or a replay from somewhere else. then: what happens with the level that was chosen. more: another button.
 export function openAny(app, then = level => app.play(level, 'link'), more) {
   const text = h('input', { type: 'text', placeholder: 'K64_…_K64', autocomplete: 'off', spellcheck: false });
   const go = levels => {
@@ -69,17 +111,24 @@ export function openAny(app, then = level => app.play(level, 'link'), more) {
       h('div', { class: 'level' }, h('button', { type: 'button', onclick: () => { ui.close(); then(l); } }, h('span', { class: 'n' }, String(n + 1)), h('span', { class: 't' }, h('b', {}, l.name || 'No name'), h('span', {}, l.hint))))))));
     return ui.open(s);
   };
+  // The editor takes the level of a replay.
+  const play = replay => { ui.close(); if (more) then(replay.level); else app.watch(replay); };
   ui.open(h('section', { class: 'screen center', role: 'dialog', 'aria-label': 'Open a level' }, h('div', { class: 'box' },
-    h('h3', {}, 'Open a level'),
-    h('label', { class: 'field' }, 'Paste a level (K64) or a link to one', text),
+    h('h3', {}, 'Open a level or a replay'),
+    h('label', { class: 'field' }, 'Paste a level (K64) or a link', text),
     h('div', { class: 'buttons' },
       button('Open', 'green', () => {
-        const m = /#level=([\w-]+)/.exec(text.value), level = m ? share.fromLink(m[1]) : share.fromK64(text.value);
+        const m = /#(level|replay)=([\w-]+)/.exec(text.value), replay = m && m[1] === 'replay' ? replays.fromCode(m[2]) : replays.fromText(text.value);
+        if (replay) return play(replay);
+        const level = m ? share.fromLink(m[2]) : share.fromK64(text.value);
         go(level ? [level] : []);
       }),
       button('Choose a file', 'yellow', async () => {
-        const f = await pickFile('.k64,.kye,text/plain,application/octet-stream');
-        if (f) go(f.size > 5e6 ? [] : share.fromFile(new Uint8Array(await f.arrayBuffer())));
+        const f = await pickFile('.k64,.kye,.kyereplay,text/plain,application/octet-stream');
+        if (!f) return;
+        const bytes = f.size > 5e6 ? [] : new Uint8Array(await f.arrayBuffer()), replay = replays.fromText(share.fromBytes(bytes));
+        if (replay) play(replay);
+        else go(share.fromFile(bytes));
       }, { 'data-first': true }), more,
       button('Cancel', 'grey', ui.close)))), { over: true });
 }
@@ -208,8 +257,8 @@ export function showHelp(app) {
     h('p', {}, 'Mouse: a click is one step that way. The right button makes Kye follow the pointer, or stop.'),
     h('p', {}, 'Touch: swipe and hold to keep moving, change direction without lifting the finger, tap for one step, or use the buttons on the screen.'),
     h('p', {}, 'Controller: the stick or the direction pad. Start opens the menu, Y restarts.'),
-    h('p', {}, 'Main menu: R plays a random level.'),
-    h('p', {}, 'Editor: P plays the level, K copies it as text, Esc opens the level\'s texts and rules: a time limit, which Kye has to beat or to survive, and the number of lives. Page Up, Page Down, Tab, the mouse wheel or the shoulder buttons change the item. The right button removes an item, and putting the same item again turns it.'),
+    h('p', {}, 'Editor: P plays the level, K copies it as text, Esc opens the level options: its texts, a time limit, which Kye has to beat or to survive, the number of lives, a move limit, and darkness, in which only what is near Kye can be seen. Page Up, Page Down, Tab, the mouse wheel or the shoulder buttons change the item. The right button removes an item, and putting the same item again turns it.'),
+    h('p', {}, 'Replays: Save replay is offered after every level. Replays are under Levels, where they can be watched, saved as a file, passed on as a link or deleted. The button in the bar makes one run faster.'),
     h('h3', {}, 'Things'),
     HELP.map(([name, title, text]) => {
       const c = h('canvas', { 'aria-hidden': 'true' });
@@ -218,8 +267,8 @@ export function showHelp(app) {
     }),
     h('h3', {}, 'Something wrong?'), button('Report a bug', 'yellow', () => showReport(app)),
     h('h3', {}, 'About'),
-    h('p', {}, 'Kye was created by Colin Garbutt in 1992. The levels are by Colin Garbutt and the players who have made and shared them since; their names are in the levels.'),
-    app.account.events && h('p', {}, 'The game tells this site when it is started and when a level is started, restarted, finished (with the time) or lost (with the reason), whether it was chosen at random, and whether cheats are on, together with a random number for this browser and the kind of browser and system.'),
+    h('p', {}, 'Kye was created by Colin Garbutt in 1992, who also drew its pictures. Many thanks to him. The levels are by Colin Garbutt and the players who have made and shared them since; their names are in the levels.'),
+    app.account.events && h('p', {}, 'The game tells this site when it is started and when a level is started, restarted, finished (with the time) or lost (with the reason), whether it was chosen at random, and whether cheats are on, together with a random number for this browser and the kind of browser and system.' + (app.account.replays ? ' When you beat your best time without cheats, the replay is sent too. The fastest ones of each level are kept, without a name.' : '')),
     h('p', {}, `Kye for the web ${VERSION}. Copyright (C) 2026 Geoff Woollams. This program comes with absolutely no warranty. It is free software under the GNU General Public License, version 3 or later, and you are welcome to share it under its conditions: `, link('licence', 'legal/LICENSE.txt'), ', ', link('notice', 'legal/NOTICE.txt'), ', ', link('parts by others', 'legal/THIRD-PARTY.txt'), '.'),
     h('p', {}, 'Source code of this web version: ', link('https://github.com/geoffwoollams/kye-web', 'https://github.com/geoffwoollams/kye-web')),
     h('p', {}, 'Based on Kye by Geoff Woollams, ', link('https://github.com/geoffwoollams/Kye', 'https://github.com/geoffwoollams/Kye'), ' (the Unity version)'));

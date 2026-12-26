@@ -12,7 +12,8 @@ Kye is a puzzle game by Colin Garbutt from 1992. You are the green circle. Colle
 - Keyboard, mouse, touch and controller.
 - Your best times are kept in the browser. Sign in with Google, Microsoft or Discord to continue on another device.
 - A level editor. Levels can be passed on as a link, as a `.k64` or `.kye` file, or as `K64_…_K64` text.
-- Levels can have rules of their own: a time limit, which Kye has to beat or to survive, and one, three or unlimited lives.
+- Levels can have rules of their own: a time limit, which Kye has to beat or to survive, a move limit, one, three or unlimited lives, and darkness.
+- Replays: save a game you finished or lost, watch it again, and pass it on as a file or a link.
 - It can be installed, and works without a connection after the first visit.
 
 ## Controls
@@ -24,19 +25,21 @@ Kye is a puzzle game by Colin Garbutt from 1992. You are the green circle. Colle
 | Touch | Swipe and hold, tap for one step, or the buttons on the screen | |
 | Controller | Stick or direction pad | Start menu, Y restarts |
 
-The keys can be changed in the settings. There you also find the sound volume and less movement on the screen. Cheats are there too: all levels open, unlimited lives and god mode. On the main menu, R plays a random level.
+The keys can be changed in the settings. There you also find the sound volume and less movement on the screen. Cheats are there too: all levels open, unlimited lives and god mode.
 
-In the editor, P plays the level and Esc opens its texts and rules. New, Open and Save are above the level. A `.k64` file holds everything; a `.kye` file cannot hold the time limit and the lives. Page Up and Page Down, Tab or the mouse wheel change the item, the right button removes one, putting the same item again turns it, K copies the level as text, and Ctrl+Z takes back the last change.
+Replays are under Levels. A `.kyereplay` file or a link from somebody else is opened with Open there, or in the case of a link, in the browser.
+
+In the editor, P plays the level and Esc opens the level options: its texts and rules. New, Open and Save are above the level. A `.k64` file holds everything; a `.kye` file cannot hold the rules of a level. Page Up and Page Down, Tab or the mouse wheel change the item, the right button removes one, putting the same item again turns it, K copies the level as text, and Ctrl+Z takes back the last change.
 
 ## Your data
 
-Without signing in, everything is kept in your browser. Your best times are also in a cookie, which the browser sends along to the site; the server does not store it. With an account the server keeps your name, number and email address at Google, Microsoft or Discord, your best times and the last level; the email address only fills in how to reach you in a bug report; you can download or delete all of it in the game. A site can also switch on an event log: then the game reports when it is started and when a level is started, restarted, finished (with the time) or lost (with the reason), whether it was chosen at random, and whether cheats are on, with a random number for the browser and the kind of browser and system.
+Without signing in, everything is kept in your browser. Your best times are also in a cookie, which the browser sends along to the site; the server does not store it. With an account the server keeps your name, number and email address at Google, Microsoft or Discord, your best times and the last level; the email address only fills in how to reach you in a bug report; you can download or delete all of it in the game. A site can also switch on an event log: then the game reports when it is started and when a level is started, restarted, finished (with the time) or lost (with the reason), whether it was chosen at random, and whether cheats are on, with a random number for the browser and the kind of browser and system. It can be set to collect replays as well: then the replay of a new best time without cheats is sent, and the ten fastest of each level are kept, without a name.
 
 A bug can be reported in the settings or the help. The server keeps what you write, how to reach you if you fill that in, and the details about the game and the browser that are shown below it.
 
 ## Thanks
 
-To Colin Garbutt, who created Kye, and to everyone who has made and shared levels since. Their names and messages are kept in the levels.
+To Colin Garbutt, who created Kye and drew its pictures, and to everyone who has made and shared levels since. Their names and messages are kept in the levels.
 
 ## Licence
 
@@ -44,4 +47,4 @@ Copyright (C) 2026 Geoff Woollams. The program is free software under the GNU Ge
 
 One term is added under section 7(b) of the GPL 3: the attribution **"Based on kye-web by Geoff Woollams, https://github.com/geoffwoollams/kye-web"** must be kept in every copy, modified version and work based on it, and so must that of the game it is based on, "Based on Kye by Geoff Woollams, https://github.com/geoffwoollams/Kye". [NOTICE](NOTICE) says where.
 
-The licence covers the program only, not the levels, which belong to their authors, nor the parts listed in [THIRD-PARTY.md](THIRD-PARTY.md).
+The licence covers the program only, not the levels, which belong to their authors, nor the pictures, which are Colin Garbutt's, nor the other parts listed in [THIRD-PARTY.md](THIRD-PARTY.md).

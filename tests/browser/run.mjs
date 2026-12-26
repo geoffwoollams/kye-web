@@ -1,4 +1,4 @@
-// The game in real browsers, without a server part. Usage: run.mjs [picture folder or -] [part of the names to run]
+// The game in real browsers, without a server part. Usage: run.mjs [picture folder or -] [part of the names to run, or ! and part of those not to run]
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import * as playwright from 'playwright';
@@ -183,7 +183,7 @@ jobs.push(['editor: build, play, link, K64, file', 'chromium', { permissions: ['
   assert.equal(rows.join('').replace(/[ 5]/g, ''), 'K*');
   assert.equal(rows[5].slice(5, 7), 'K*');
   assert.equal(await page.textContent('#editor .count'), '1 diamond');
-  await page.click('#editor button:text-is("Level")');
+  await page.click('#editor button:text-is("Level options")');
   await page.getByLabel('Name').fill('Made <b>here</b>');
   await page.getByLabel('Text at the end').fill('Yes!');
   await page.click('text=Copy a link');
@@ -191,6 +191,7 @@ jobs.push(['editor: build, play, link, K64, file', 'chromium', { permissions: ['
   await page.click('text=Copy as K64');
   const k64 = await page.evaluate(() => navigator.clipboard.readText());
   await page.getByLabel('Time limit').fill('90');
+  await page.getByLabel('Visible squares').fill('4');
   await page.locator('#level-menu').getByLabel('Lives').selectOption('1');
   await page.click('#level-menu >> text="Done"');
   const save = async what => {
@@ -200,7 +201,13 @@ jobs.push(['editor: build, play, link, K64, file', 'chromium', { permissions: ['
   };
   const download = await save();
   assert.equal(download.suggestedFilename(), 'Made bhereb.k64');
-  const old = await save('Save as .kye');
+  await page.click('#editor >> text="Save"');
+  await page.click('text=Save as .kye (legacy)');
+  assert.match(await page.textContent('.screen:not([hidden]) >> text=Left out will be'), /time limit 1:30, 1 life, darkness/);
+  await page.keyboard.press('Escape');
+  await page.click('#editor >> text="Save"');
+  await page.click('text=Save as .kye (legacy)');
+  const [old] = await Promise.all([page.waitForEvent('download'), page.click('button:text-is("Save as .kye")')]);
   assert.equal(old.suggestedFilename(), 'Made bhereb.kye');
   await page.click('#editor >> text="Save"');
   await page.click('text=Keep in this browser');
@@ -209,7 +216,7 @@ jobs.push(['editor: build, play, link, K64, file', 'chromium', { permissions: ['
   await page.click('#editor >> text="Open"');
   await page.click('text=My levels');
   await page.click('#mine .level button');
-  assert.deepEqual(await page.evaluate(() => kye.editor.level.options), { time: 90, lives: 1 });
+  assert.deepEqual(await page.evaluate(() => kye.editor.level.options), { time: 90, lives: 1, sight: 4 });
   await page.click('#editor >> text=Play');
   await until(page, 'game');
   await page.keyboard.press('ArrowRight');
@@ -275,6 +282,106 @@ jobs.push(['time limits and lives', 'chromium', {}, async ({ open }) => {
   assert.equal(await page.isVisible('#time'), false);
   await page.evaluate(() => kye.world().kill());
   await until(page, 'failed');
+}]);
+
+jobs.push(['move limit and darkness', 'chromium', {}, async ({ open }) => {
+  const page = await open();
+  const rules = (options, ...lines) => page.evaluate(([rows, options]) => kye.play({ name: 'Rules', hint: '', message: '', rows, options }, 'link'), [board(...lines), options]);
+  const shade = (x, y) => page.evaluate(([x, y]) => { const c = document.getElementById('board'), s = c.width / 30; return c.getContext('2d').getImageData((x + 0.5) * s, (y + 0.5) * s, 1, 1).data[0]; }, [x, y]);
+  await rules({ moves: 2, sight: 3 }, '', '', 'K', '', '      *');
+  await page.waitForTimeout(100);
+  assert.match(await page.textContent('#note'), /2 moves, darkness/);
+  assert.equal(await page.textContent('#moves'), '2 moves');
+  assert.deepEqual([await shade(4, 3), await shade(7, 3)], [255, 12]);
+  await page.keyboard.press('ArrowRight');
+  await page.waitForTimeout(300);
+  assert.equal(await page.textContent('#moves'), '1 move');
+  assert.deepEqual([await shade(5, 3), await shade(20, 15)], [255, 12]);
+  await page.keyboard.press('ArrowRight');
+  await until(page, 'failed');
+  assert.match(await page.textContent('#failed'), /No moves left!/);
+  await play(page, board('K', '', '*'));
+  await page.waitForTimeout(100);
+  assert.equal(await page.isVisible('#moves'), false);
+  assert.equal(await shade(20, 15), 255);
+}]);
+
+for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['replays: save, watch, pass on', engine, { acceptDownloads: true, serviceWorkers: 'block' }, async ({ open, context }) => {
+  const sent = [];
+  await context.route('**/api/session.php', r => r.fulfill({ json: { user: null, providers: [], csrf: null, events: '', replays: true } }));
+  await context.route('**/api/replay.php', r => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true } }); });
+  const page = await open();
+  await page.waitForFunction(() => kye.account.reached);
+  await finishFirst(page);
+  const time = (await best(page)).first;
+  for (let n = 0; n < 40 && !sent.length; n++) await page.waitForTimeout(50);
+  assert.equal(sent.length, 1);
+  assert(/^[\w-]{100,3000}$/.test(sent[0].replay) && /^[0-9a-f]{32}$/.test(sent[0].pid));
+  await page.click('#complete >> text="Save replay"');
+  await page.click('#complete >> text="Replay saved"');
+  await page.click('#complete >> text="Levels"');
+  assert.equal(await page.locator('.level >> text="Replay"').count(), 1);
+  await page.click('.level >> text="Replay"');
+  assert.equal(await page.locator('#replays .level').count(), 1, 'kept once');
+  await page.click('#replays .level button');
+  await until(page, 'game');
+  assert.match(await page.textContent('#level-hint'), /^Replay: completed in 00:0/);
+  await page.keyboard.press('ArrowDown'); // changes nothing
+  await until(page, 'replay-over');
+  assert.doesNotMatch(await page.textContent('#replay-over'), /differently/);
+  assert.equal(await page.evaluate(() => Math.round(kye.world().elapsed * 1000 / 60)), time);
+  await page.keyboard.press('Enter');
+  await until(page, 'game');
+  await page.click('#speed');
+  assert.equal(await page.textContent('#speed'), '2×');
+  await until(page, 'replay-over');
+  assert.deepEqual(await best(page), { first: time });
+  assert.equal(sent.length, 1, 'watching sends nothing');
+  const [file] = await Promise.all([page.waitForEvent('download'), page.click('text=Save as a file')]);
+  assert.match(file.suggestedFilename(), /^FIRST 00-0\d\.kyereplay$/);
+
+  // A lost level that is not built in, with the pointer.
+  await play(page, board('K', '', 'e       T', '', '*'));
+  const b = await page.locator('#board').boundingBox();
+  await page.mouse.move(b.x + 8.5 * b.width / 30, b.y + 2.5 * b.height / 20);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.up({ button: 'right' });
+  await page.evaluate(() => { kye.world().lives = 1; });
+  await until(page, 'failed');
+  const reason = await page.evaluate(() => [kye.world().state, kye.world().kye.x, kye.world().kye.y]);
+  await page.click('#failed >> text="Save replay"');
+  await page.click('#failed >> text="Main menu"');
+  await page.click('[data-go=levels]');
+  await page.click('#levels >> text="Replays"');
+  assert.equal(await page.locator('#replays .level').count(), 2);
+  const code = await page.evaluate(() => JSON.parse(localStorage.getItem('kye_replays'))[0].code);
+  await page.locator('#replays >> text="More"').first().click();
+  await page.click('.box >> text="Delete"');
+  await page.click('.box >> text="Delete"');
+  assert.equal(await page.locator('#replays .level').count(), 1);
+
+  const other = await open('#replay=' + code);
+  await until(other, 'game');
+  assert.equal(await other.textContent('#level-name'), 'Test');
+  // Here it had more lives, which the replay does not know: that is said.
+  assert.equal(reason[0], 'failed');
+  await other.evaluate(() => { kye.world().lives = 1; });
+  await until(other, 'replay-over');
+  assert.deepEqual(await other.evaluate(() => [kye.world().state, kye.world().kye.x, kye.world().kye.y]), reason);
+  await other.click('#replay-over >> text="Levels"');
+  await other.click('#levels >> text="Open"');
+  const [chooser] = await Promise.all([other.waitForEvent('filechooser'), other.click('text=Choose a file')]);
+  await chooser.setFiles(await file.path());
+  await until(other, 'game');
+  assert.equal(await other.textContent('#level-name'), 'FIRST');
+  await other.keyboard.press('Escape');
+  await until(other, 'pause');
+  await other.click('text=Watch from the start');
+  await until(other, 'replay-over');
+  await other.click('text="Keep it"');
+  assert.equal(await other.evaluate(() => JSON.parse(localStorage.getItem('kye_replays')).length), 1);
+  const bad = await open('#replay=AAAA');
+  assert.match(await bad.textContent('#note'), /does not hold a replay/);
 }]);
 
 jobs.push(['levels: the outline is whole', 'chromium', {}, async ({ open }) => {
@@ -459,8 +566,6 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['one control 
 
 jobs.push(['held keys go on after a restart, R and N', 'chromium', {}, async ({ open }) => {
   const page = await open();
-  await page.keyboard.press('r');
-  await until(page, 'game');
   await play(page, board('K', '', '*'));
   await page.keyboard.down('ArrowRight');
   await page.waitForTimeout(100);
@@ -588,6 +693,7 @@ for (const [w, hh, touch] of [[320, 568, true], [390, 844, true], [844, 390, tru
       if (shots) await page.screenshot({ path: `${shots}/${w}-${what}.png` });
     };
     await fits('menu');
+    assert.equal(await page.locator('#menu .tiles button').count(), 5);
     await page.click('[data-go=settings]');
     await page.click('text=Report a bug');
     await fits('report');
@@ -610,14 +716,29 @@ for (const [w, hh, touch] of [[320, 568, true], [390, 844, true], [844, 390, tru
     await until(page, 'failed');
     await page.waitForTimeout(900);
     await fits('failed');
-    await page.click('#failed >> text="Main menu"');
+    await page.click('#failed >> text="Save replay"');
+    await page.click('#failed >> text="Levels"');
+    await fits('levels-replay');
+    await page.click('#levels >> text="Replays"');
+    await fits('replays');
+    await page.locator('#replays >> text="More"').click();
+    await fits('replay-more');
+    await page.keyboard.press('Escape');
+    await page.locator('#replays .level button').first().click();
+    await until(page, 'replay-over');
+    await fits('replay-over');
+    await page.evaluate(() => { const l = kye.levelOf('first'); kye.play({ ...l, options: { time: 600, moves: 99, sight: 5 } }, 'link'); });
+    await page.waitForTimeout(300);
+    await fits('game-rules');
+    await page.keyboard.press('Escape');
+    await page.click('text=Main menu');
     await page.click('[data-go=editor]');
-    for (const [name, id] of [['Level', 'level-menu'], ['Save', 'save']]) { await page.click(`#editor button:text-is("${name}")`); await fits(id); await page.keyboard.press('Escape'); }
+    for (const [name, id] of [['Level options', 'level-menu'], ['Save', 'save']]) { await page.click(`#editor button:text-is("${name}")`); await fits(id); await page.keyboard.press('Escape'); }
   }]);
 }
 
 // Four at a time.
-const queue = jobs.filter(j => j[0].includes(only));
+const queue = jobs.filter(j => (only[0] === '!' ? !j[0].includes(only.slice(1)) : j[0].includes(only)));
 await Promise.all([0, 1, 2, 3].map(async () => { while (queue.length) await part(...queue.shift()); }));
 for (const b of Object.values(browsers)) await (await b).close();
 console.log(failed ? `${failed} FAILED, ${passed} passed` : `PASS ${passed}`);

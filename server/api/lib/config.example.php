@@ -28,4 +28,7 @@ return [
 
     // Path of the event log on this site, handed to the game as it is. Empty: none.
     'events' => '',
+
+    // Whether the replays of new best times are sent, and the fastest ones of each level kept.
+    'replays' => false,
 ];

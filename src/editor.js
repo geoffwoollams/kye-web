@@ -1,9 +1,9 @@
 import * as ui from './ui.js';
 import { h, button } from './ui.js';
 import { KINDS, isWallCode } from './engine/items.js';
-import { WIDTH, HEIGHT, LONGEST_TIME, countDiamonds, cleanOptions } from './engine/level.js';
+import { WIDTH, HEIGHT, LONGEST_TIME, MOST_MOVES, WIDEST_SIGHT, countDiamonds, cleanOptions, optionTexts } from './engine/level.js';
 import { drawIcon, drawLevel } from './view/view.js';
-import { openAny } from './screens.js';
+import { openAny, download } from './screens.js';
 import * as share from './share.js';
 
 const PALETTE = ['', ...Object.values(KINDS).filter(k => k.code).map(k => k.name)];
@@ -76,7 +76,7 @@ export class Editor {
     this.section = h('section', { id: 'editor', class: 'screen full', role: 'dialog', 'aria-label': 'Editor' },
       h('div', { class: 'top' }, button('Back', 'grey', () => this.close()), this.title, this.now, this.count,
         h('div', { class: 'tools' }, button('New', 'orange', () => this.fresh()), button('Open', 'yellow', () => this.load()), button('Save', 'blue', () => this.save()),
-          button('Undo', 'grey', () => this.undo()), button('Level', 'purple', () => this.menu()), button('Play', 'green', () => this.play()))),
+          button('Undo', 'grey', () => this.undo()), button('Level options', 'purple', () => this.menu()), button('Play', 'green', () => this.play()))),
       h('div', { class: 'area' }, c), items);
     let drag = false;
     const at = e => {
@@ -323,19 +323,24 @@ export class Editor {
   save() {
     const { level } = this;
     const file = (type, text) => {
-      const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
-      h('a', { href: url, download: (level.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'level') + type }).click();
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      download(share.fileName(level.name) + type, text);
       if (type === '.k64' || !level.options) this.saved = JSON.stringify(level);
       ui.close();
     };
+    const old = async () => {
+      if (!level.options) return file('.kye', share.toFile([level]));
+      ui.close();
+      const go = await ui.ask('Save without the level options?', `A .kye file cannot hold them. Left out will be: ${optionTexts(level.options).join(', ')}.${countDiamonds(level) ? '' : ' Without them the level cannot be completed.'}`,
+        [['Save as .k64', 'green', 'k64'], ['Save as .kye', 'orange', 'kye'], ['Cancel', 'grey', '']]);
+      if (go) download(share.fileName(level.name) + '.' + go, go === 'k64' ? share.toK64(level) + '\n' : share.toFile([level]));
+      if (go === 'k64') this.saved = JSON.stringify(level);
+    };
     ui.open(h('section', { id: 'save', class: 'screen center', role: 'dialog', 'aria-label': 'Save the level' }, h('div', { class: 'box' },
       h('h3', {}, 'Save the level'),
-      level.options && h('p', { class: 'soft' }, 'A .kye file cannot hold the time limit and the number of lives.'),
       h('div', { class: 'stack' },
         button('Save as .k64', 'green', () => file('.k64', share.toK64(level) + '\n'), { 'data-first': true }),
         button('Keep in this browser', 'blue', () => this.keepHere()),
-        button('Save as .kye', 'yellow', () => file('.kye', share.toFile([level]))),
+        button('Save as .kye (legacy)', 'yellow', old),
         button('Cancel', 'grey', ui.close)))), { over: true });
   }
 
@@ -347,19 +352,23 @@ export class Editor {
     const time = h('input', { type: 'number', min: 0, max: LONGEST_TIME, placeholder: 'None', value: options.time || '', oninput: () => rules() });
     const end = choice(options.survive ? 'win' : 'lose', [['lose', 'Kye loses'], ['win', 'Kye wins']]);
     const lives = choice(String(options.lives === undefined ? 3 : options.lives), [['1', '1'], ['3', '3'], ['0', 'Unlimited']]);
+    const count = (name, most, none) => h('input', { type: 'number', min: 0, max: most, placeholder: none, value: options[name] || '', oninput: () => rules() });
+    const moves = count('moves', MOST_MOVES, 'None'), sight = count('sight', WIDEST_SIGHT, 'All');
     const about = h('p', { class: 'soft' });
     const rules = () => {
-      const now = cleanOptions({ time: Math.min(LONGEST_TIME, +time.value), survive: end.value === 'win', lives: +lives.value });
+      const now = cleanOptions({ time: Math.min(LONGEST_TIME, +time.value), survive: end.value === 'win', lives: +lives.value, moves: Math.min(MOST_MOVES, +moves.value), sight: Math.min(WIDEST_SIGHT, +sight.value) });
       if (now) this.level.options = now; else delete this.level.options;
       end.disabled = !(now && now.time);
       const wins = now && now.survive, none = !countDiamonds(this.level);
-      about.textContent = wins ? (none ? 'Kye has to survive until the time is over.' : 'Kye has to survive until the time is over, or collect every diamond.') : none ? 'There are no diamonds: the level can be played, but not completed.' : '';
+      about.textContent = wins ? (none ? 'Kye has to survive until the time is over.' : 'Kye has to survive until the time is over, or collect every diamond.') + (now.moves ? ' Without moves left Kye stands still.' : '') : none ? 'There are no diamonds: the level can be played, but not completed.' : '';
     };
     rules();
     const close = () => { this.keep(); ui.close(); this.resize(); };
-    ui.open(h('section', { id: 'level-menu', class: 'screen center', role: 'dialog', 'aria-label': 'Level' }, h('div', { class: 'box' },
+    ui.open(h('section', { id: 'level-menu', class: 'screen center', role: 'dialog', 'aria-label': 'Level options' }, h('div', { class: 'box' },
+      h('h3', {}, 'Level options'),
       h('div', { class: 'texts' }, field('name', 'Name'), field('hint', 'Hint'), field('message', 'Text at the end')),
-      h('div', { class: 'rules' }, h('label', { class: 'field' }, 'Time limit (seconds)', time), h('label', { class: 'field' }, 'When it is over', end), h('label', { class: 'field' }, 'Lives', lives)),
+      h('div', { class: 'rules' }, h('label', { class: 'field' }, 'Time limit (seconds)', time), h('label', { class: 'field' }, 'When it is over', end), h('label', { class: 'field' }, 'Lives', lives),
+        h('label', { class: 'field' }, 'Move limit', moves), h('label', { class: 'field' }, 'Visible squares', sight)),
       about,
       h('div', { class: 'buttons' },
         button('Done', 'green', close, { 'data-first': true }),

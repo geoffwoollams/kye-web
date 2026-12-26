@@ -1,10 +1,10 @@
 # Parts by others
 
-**Kye** was created by Colin Garbutt in 1992.
+**Kye** was created by Colin Garbutt in 1992. Many thanks to him.
 
 **Levels** (`src/data/levels.txt`): by Colin Garbutt and the community authors who have made and shared levels since. Their names and messages are kept in the levels. They are not covered by the licence of this program.
 
-**Pictures** (`src/assets/sprites.png`): from Kye for Unity, https://github.com/geoffwoollams/Kye.
+**Pictures** (`src/assets/sprites.png`, and Kye in the icons): drawn by Colin Garbutt for Kye. With thanks to him. They are not covered by the licence of this program.
 
 **Quicksand** (`src/assets/quicksand.woff2`): the font of the menus, as packaged by Google Fonts and Fontsource, under the licence below.
 

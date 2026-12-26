@@ -5,8 +5,9 @@ import path from 'node:path';
 import { Clock, STEP } from '../../src/clock.js';
 import { pack, unpack } from '../../src/progress.js';
 import * as share from '../../src/share.js';
-import { parseLevel, levelText } from '../../src/engine/level.js';
+import { parseLevel, levelText, optionTexts } from '../../src/engine/level.js';
 import { World } from '../../src/engine/world.js';
+import * as replays from '../../src/replay.js';
 import { Keys, RIGHT } from '../../src/engine/keys.js';
 
 const text = fs.readFileSync(path.join(import.meta.dirname, '../../src/data/levels.txt'), 'utf8').replace(/^=/, '');
@@ -106,7 +107,7 @@ test('every level survives a link, K64 and a file', () => {
 
 test('the options of a level survive, except in a .kye file', () => {
   const plain = share.clean(levels[0].level);
-  for (const options of [{ time: 90 }, { time: 5999, survive: true, lives: 1 }, { lives: 0 }]) {
+  for (const options of [{ time: 90 }, { time: 5999, survive: true, lives: 1 }, { lives: 0 }, { moves: 40, sight: 3 }]) {
     const l = { ...plain, options };
     assert.deepEqual(share.fromLink(share.toLink(l)), l);
     assert.deepEqual(share.fromK64(share.toK64(l)), l);
@@ -114,7 +115,7 @@ test('the options of a level survive, except in a .kye file', () => {
     assert.deepEqual(share.fromFile(share.toBytes(share.toFile([l, plain]))), [plain, plain]);
     assert.equal(levelText(l).split('\n').slice(0, 23).join('\n') + '\n', levelText(plain));
   }
-  for (const options of [{}, [], 5, 'x', { time: 0 }, { time: -5 }, { time: 1e9 }, { time: '60' }, { time: NaN }, { lives: 3 }, { lives: 7 }, { survive: true }, { other: 1 }]) {
+  for (const options of [{}, [], 5, 'x', { time: 0 }, { time: -5 }, { time: 1e9 }, { time: '60' }, { time: NaN }, { lives: 3 }, { lives: 7 }, { survive: true }, { other: 1 }, { moves: 0 }, { moves: 10000 }, { sight: '3' }, { sight: 16 }]) {
     assert.deepEqual(share.clean({ ...plain, options }), plain);
     assert.deepEqual(share.fromK64(share.toK64({ ...plain, options })), plain);
   }
@@ -131,6 +132,64 @@ test('time limits', () => {
   assert.deepEqual(run({ time: 2, survive: true, lives: 1 }, 0), ['complete', 120, 1]);
   assert.deepEqual(run({ time: 2 }, 1), ['complete', 1, 3]);
   assert.deepEqual(run(undefined, 0), ['playing', 1000, 3]);
+});
+
+test('a move limit', () => {
+  const rows = Array.from({ length: 20 }, (_, y) => (y === 0 || y === 19 ? '5'.repeat(30) : '5' + (y === 9 ? 'K  *' : '    ') + ' '.repeat(24) + '5'));
+  const run = (options, x) => {
+    const w = new World({ name: '', hint: '', message: '', rows, options });
+    while (w.state === 'playing' && w.elapsed < 1000) w.step({ x, y: 0, down: true });
+    return [w.state, w.reason, w.moves, w.kye.x];
+  };
+  assert.deepEqual(run({ moves: 2 }, 1), ['failed', 'No moves left!', 2, 3]);
+  assert.deepEqual(run({ moves: 3 }, 1), ['complete', '', 3, 4], 'the last one counts');
+  assert.deepEqual(run({ moves: 2, time: 3, survive: true }, 1), ['complete', 'You survived!', 2, 3]);
+  assert.deepEqual(run({ moves: 2 }, -1), ['playing', '', 0, 1], 'walking into a wall is no move');
+  assert.deepEqual(optionTexts({ time: 9, survive: true, moves: 1, lives: 0, sight: 3 }), ['survive for 0:09', '1 move', 'unlimited lives', 'darkness']);
+});
+
+test('a replay makes the same game again', () => {
+  globalThis.VERSION = '3.1.0016';
+  const state = w => JSON.stringify([w.state, w.reason, w.lives, w.diamonds, w.elapsed, w.moves, w.cheated, w.items.map(i => [i.kind.name, i.px, i.py, i.rot, i.munches])]);
+  const ends = {};
+  let longest = 0;
+  for (let run = 0; run < 700; run++) {
+    const { key, level: raw } = levels[run * 7 % levels.length], level = share.clean({ ...raw, options: run % 5 ? null : { time: 20, lives: 1, moves: 60 } });
+    const seed = replays.newSeed(), w = new World(level, replays.seeded(seed)), rec = new replays.Recorder(seed), k = new Keys();
+    let held = 0;
+    while (w.state === 'playing' && w.elapsed < 1500) {
+      const was = held;
+      if (Math.random() < 0.08) held = 1 << Math.floor(Math.random() * 5) & 15;
+      k.frame(held, held & ~was);
+      if (run % 9 === 0 && Math.random() < 0.01) w.god = !w.god;
+      const input = { x: k.x, y: k.y, down: k.down, pointer: { x: Math.floor(Math.random() * 36 - 3), y: Math.floor(Math.random() * 26 - 3), click: Math.random() < 0.03, toggle: Math.random() < 0.002 } };
+      rec.add(input, w);
+      w.step(input);
+    }
+    ends[w.state] = (ends[w.state] || 0) + 1;
+    const r = rec.done(w, key), code = replays.toCode(r), back = replays.fromCode(code);
+    longest = Math.max(longest, code.length);
+    assert.deepEqual({ ...back }, { ...r, level }, 'survives being text');
+    assert.deepEqual(replays.fromText('\n' + replays.toText(r) + '\r\n'), back);
+    const again = new World(back.level, replays.seeded(back.seed)), p = new replays.Player(back);
+    for (let i; (i = p.next());) { again.god = i.god; again.endless = i.endless; again.step(i); }
+    assert.equal(state(again), state(w), key);
+  }
+  assert(ends.failed > 50 && ends.playing > 50, JSON.stringify(ends));
+  assert(longest < 60000, longest + ' characters');
+});
+
+test('hostile replays become harmless', () => {
+  const w = new World(share.clean(levels[0].level), replays.seeded(5)), rec = new replays.Recorder(5);
+  for (let n = 0; n < 60; n++) { const i = { x: n % 3 - 1, y: 0, down: true, pointer: { x: 3, y: 3, click: n % 2 === 0, toggle: false } }; rec.add(i, w); w.step(i); if (w.state !== 'playing') break; }
+  const good = replays.toCode(rec.done(w, 'first'));
+  for (let run = 0; run < 4000; run++) {
+    const at = Math.floor(Math.random() * good.length), r = replays.fromCode(good.slice(0, at) + (run % 3 ? 'Az_9-'[run % 5] + good.slice(at + 1) : ''));
+    if (!r) continue;
+    const again = new World(r.level, replays.seeded(r.seed)), p = new replays.Player(r);
+    for (let n = 0, i; n < 200 && (i = p.next()); n++) again.step(i);
+  }
+  for (const bad of ['', 'AQ', '%%%', 'A'.repeat(500000), '_'.repeat(300)]) assert.equal(replays.fromCode(bad), null);
 });
 
 test('hostile levels become harmless', () => {

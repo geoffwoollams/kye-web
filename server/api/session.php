@@ -27,5 +27,6 @@ run('GET', static function (): void {
         'providers' => provider_ids(),
         'csrf' => $session['csrf'] ?? null,
         'events' => (string) config()['events'],
+        'replays' => (config()['replays'] ?? false) === true,
     ]);
 });

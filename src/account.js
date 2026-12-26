@@ -10,6 +10,7 @@ export class Account {
     this.providers = [];
     this.csrf = null;
     this.events = '';
+    this.replays = false; // whether the server wants the replays of new best times
     this.waiting = []; // events that could not be sent yet
     this.reached = false;
     this.busy = null;
@@ -20,12 +21,16 @@ export class Account {
   async load() {
     try {
       const r = await fetch(API + 'session.php', { credentials: 'same-origin', cache: 'no-store' });
-      if (!r.ok || !/json/.test(r.headers.get('content-type'))) throw new Error('no server');
+      if (!r.ok || !/json/.test(r.headers.get('content-type'))) {
+        this.store.bake(true); // no server part that would send it back
+        throw new Error('no server');
+      }
       const s = await r.json();
       this.user = s.user || null;
       this.providers = Array.isArray(s.providers) ? s.providers.filter(p => NAMES[p]) : [];
       this.csrf = s.csrf || null;
       this.events = typeof s.events === 'string' ? s.events : '';
+      this.replays = s.replays === true;
       this.reached = true;
       this.flush();
       // The answer brought the cookie back as it was when it was asked.
@@ -139,6 +144,12 @@ export class Account {
       fetch(this.events, { method: 'POST', keepalive: true, credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body })
         .catch(() => { if (this.waiting.length < 50) this.waiting.push(body); });
     }
+  }
+
+  // The server keeps the fastest ones of each level.
+  sendReplay(replay) {
+    if (!this.replays || replay.length > 60000) return;
+    fetch(API + 'replay.php', { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pid: this.store.pid, replay }) }).catch(() => {});
   }
 
   // Works without an account. Throws an error with the server's word for it.

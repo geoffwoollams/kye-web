@@ -91,4 +91,6 @@ export function fromFile(bytes) {
   return levels;
 }
 
+export const fileName = name => name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'level';
+
 export const toFile = levels => [levels.length, ...levels.map(l => levelText({ ...l, options: null }).replace(/\n$/, ''))].join('\n').replace(/\n/g, '\r\n') + '\r\n';

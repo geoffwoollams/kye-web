@@ -155,10 +155,13 @@ export class World {
     this.thinkers = [];  // the rest of the items that do something, in the order they think
     this.count = 0;
     this.dead = false;
-    const { time = 0, survive = false, lives = 3 } = level.options || {};
+    const { time = 0, survive = false, lives = 3, moves = 0, sight = 0 } = level.options || {};
     this.lives = this.allLives = lives || Infinity;
     this.limit = time * STEPS_PER_SECOND; // 0: none
     this.survive = survive;
+    this.maxMoves = moves; // 0: any number
+    this.moves = 0;
+    this.sight = sight; // how far Kye sees in the dark; 0: it is light
     this.elapsed = 0;
     this.follow = false;
     this.ghost = null;
@@ -325,6 +328,9 @@ export class World {
     this.rawX = ix;
     this.rawY = iy;
 
+    // Without moves left Kye can only wait for the time to be over.
+    if (this.maxMoves && this.moves >= this.maxMoves) ix = iy = 0;
+
     // A blocked direction leaves the other one free.
     if (ix !== 0 && !this.canOccupy(ix, 0)) ix = 0;
     if (iy !== 0 && !this.canOccupy(0, iy)) iy = 0;
@@ -336,6 +342,7 @@ export class World {
     if (item !== null && !this.touch(item, ix, iy)) return;
     // Kye may be another one by now: a full board starts the level again.
     this.move(x, y, this.kye);
+    this.moves++;
     this.nextMove = this.after(this.firstDelay ? this.times.first : this.times.repeat);
     this.firstDelay = false;
     if (this.caught()) return;
@@ -727,7 +734,7 @@ export class World {
         this.reason = 'You survived!';
         this.events.push(['complete']);
       } else this.fail('Time ran out!');
-    }
+    } else if (this.maxMoves && this.running && !this.survive && this.moves >= this.maxMoves) this.fail('No moves left!');
     this.clear();
   }
 }

@@ -14,7 +14,7 @@ export function showResult({ won, line, time, note, record, last, progress, shee
     return c;
   };
   // Who stands beside Kye.
-  const cause = /Sploder/.test(line) ? 'sploder' : /diamond/.test(line) ? 'diamond' : /Time/.test(line) ? 'timer3' : '';
+  const cause = /Sploder/.test(line) ? 'sploder' : /diamond/.test(line) ? 'diamond' : /^Time/.test(line) ? 'timer3' : '';
   const sides = won ? ['diamond', 'diamond'] : [cause || any(MONSTERS), cause || any(MONSTERS)];
   const scene = h('div', { class: 'scene', 'aria-hidden': 'true' }, icon(sides[0], 'side'), h('div', { class: 'hero' }), icon(sides[1], 'side'));
 

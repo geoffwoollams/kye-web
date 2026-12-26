@@ -1,0 +1,44 @@
+<?php
+declare(strict_types=1);
+
+namespace Kye;
+
+const REPLAYS_KEPT = 10;
+
+// What stands at the beginning of a replay (src/replay.js describes the format), or null if it isn't one.
+function replay_head(string $text): ?array
+{
+    if (!preg_match('/^[A-Za-z0-9_-]{40,60000}$/D', $text)) {
+        return null;
+    }
+    $bytes = (string) base64_decode(strtr($text, '-_', '+/'), true);
+    $at = 6;
+    $number = static function () use ($bytes, &$at): int {
+        $value = 0;
+        for ($shift = 0; $shift < 42; $shift += 7) {
+            $byte = ord($bytes[$at++] ?? "\0");
+            $value |= ($byte & 127) << $shift;
+            if ($byte < 128) {
+                return $value;
+            }
+        }
+        return -1;
+    };
+    $steps = $number();
+    $number(); // when it was played
+    $part = static function () use ($bytes, &$at, $number): string {
+        $length = $number();
+        $part = $length >= 0 ? substr($bytes, $at, $length) : '';
+        $at += max(0, $length);
+        return $part;
+    };
+    $part(); // the version of the game
+    $key = $part();
+    $level = $part();
+    // Input has to follow.
+    if (($bytes[0] ?? '') !== "\x01" || $steps < 1 || $steps > 0x7fffff || $level === '' || $at >= strlen($bytes)) {
+        return null;
+    }
+    $flags = ord($bytes[1]);
+    return ['key' => $key, 'ms' => max(1, (int) round($steps * 1000 / 60)), 'won' => ($flags & 1) !== 0, 'cheated' => ($flags & 2) !== 0];
+}

@@ -307,7 +307,7 @@ jobs.push(['move limit and darkness', 'chromium', {}, async ({ open }) => {
   await page.waitForTimeout(100);
   assert.match(await page.textContent('#note'), /2 moves, darkness/);
   assert.equal(await page.textContent('#moves'), '2 moves');
-  assert.deepEqual([await shade(4, 3), await shade(7, 3)], [255, 12]);
+  assert.deepEqual([await shade(4, 3), await shade(5, 3)], [255, 12], 'three squares and no more');
   await page.keyboard.press('ArrowRight');
   await page.waitForTimeout(300);
   assert.equal(await page.textContent('#moves'), '1 move');

@@ -193,7 +193,7 @@ export class View {
 
   dark() {
     const { ctx, size: s, lamp } = this, x = (lamp.x + 0.5) * s, y = (HEIGHT - 0.5 - lamp.y) * s;
-    const fade = ctx.createRadialGradient(x, y, (lamp.far + 0.6) * s, x, y, (lamp.far + 1.4) * s);
+    const fade = ctx.createRadialGradient(x, y, (lamp.far + 0.5) * s, x, y, (lamp.far + 0.75) * s);
     fade.addColorStop(0, 'rgba(12,12,28,0)');
     fade.addColorStop(1, 'rgb(12,12,28)');
     ctx.fillStyle = fade;

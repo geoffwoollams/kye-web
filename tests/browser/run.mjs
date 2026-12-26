@@ -344,7 +344,7 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['replays: sav
   assert.equal(await page.evaluate(() => Math.round(kye.world().elapsed * 1000 / 60)), time);
   await page.keyboard.press('Enter');
   await until(page, 'game');
-  await page.click('#speed');
+  await page.evaluate(() => document.getElementById('speed').click()); // at once: the replay is short
   assert.equal(await page.textContent('#speed'), '2×');
   await until(page, 'replay-over');
   assert.deepEqual(await best(page), { first: time });

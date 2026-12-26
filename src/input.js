@@ -11,6 +11,9 @@ const DIRECTIONS = { up: UP, down: DOWN, left: LEFT, right: RIGHT };
 const DIAGONAL = { Numpad7: [UP, LEFT], Numpad9: [UP, RIGHT], Numpad1: [DOWN, LEFT], Numpad3: [DOWN, RIGHT] };
 const SWIPE = 0.05; // of the width of the window
 
+// Some browsers do not say what kind of pointer it is.
+const isMouse = e => e.pointerType !== 'touch' && e.pointerType !== 'pen';
+
 export class Input {
   constructor(keys) {
     this.setKeys(keys);
@@ -86,7 +89,7 @@ export class Input {
     board.addEventListener('pointerdown', e => {
       if (!this.playing()) return;
       e.preventDefault();
-      if (e.pointerType === 'mouse') {
+      if (isMouse(e)) {
         Object.assign(this.pointer, this.toCell(e.clientX, e.clientY));
         if (e.button === 0) this.pointer.click = true;
         if (e.button === 2) this.pointer.toggle = true;
@@ -96,7 +99,7 @@ export class Input {
       this.finger = { id: e.pointerId, x: e.clientX, y: e.clientY, slid: false, at: e.timeStamp };
     });
     addEventListener('pointermove', e => {
-      if (e.pointerType === 'mouse') {
+      if (isMouse(e)) {
         if (this.playing()) Object.assign(this.pointer, this.toCell(e.clientX, e.clientY));
         return;
       }

@@ -36,16 +36,18 @@ run('POST', static function (): void {
         return;
     }
     rate_limit('replay', 'everyone', 5000, 86400);
-    query(
-        'INSERT INTO replays (level_key, player, best_ms, created_at, replay) VALUES (?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE created_at = IF(VALUES(best_ms) < best_ms, VALUES(created_at), created_at),
-         replay = IF(VALUES(best_ms) < best_ms, VALUES(replay), replay), best_ms = LEAST(best_ms, VALUES(best_ms))',
-        [$key, $player, $ms, time(), $text],
-    );
-    query(
-        'DELETE FROM replays WHERE level_key = ? AND hidden = 0 AND id NOT IN
-         (SELECT id FROM (SELECT id FROM replays WHERE level_key = ? AND hidden = 0 ORDER BY best_ms, id LIMIT ' . REPLAYS_KEPT . ') AS fastest)',
-        [$key, $key],
-    );
+    transaction(static function () use ($key, $player, $ms, $text): void {
+        query(
+            'INSERT INTO replays (level_key, player, best_ms, created_at, replay) VALUES (?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE created_at = IF(VALUES(best_ms) < best_ms, VALUES(created_at), created_at),
+             replay = IF(VALUES(best_ms) < best_ms, VALUES(replay), replay), best_ms = LEAST(best_ms, VALUES(best_ms))',
+            [$key, $player, $ms, time(), $text],
+        );
+        query(
+            'DELETE FROM replays WHERE level_key = ? AND hidden = 0 AND id NOT IN
+             (SELECT id FROM (SELECT id FROM replays WHERE level_key = ? AND hidden = 0 ORDER BY best_ms, id LIMIT ' . REPLAYS_KEPT . ') AS fastest)',
+            [$key, $key],
+        );
+    });
     send(200, ['ok' => true]);
 });

@@ -189,6 +189,9 @@ test('hostile replays become harmless', () => {
     const again = new World(r.level, replays.seeded(r.seed)), p = new replays.Player(r);
     for (let n = 0, i; n < 200 && (i = p.next()); n++) again.step(i);
   }
+  const before = Date.now();
+  assert.equal(replays.fromText('\n'.repeat(4e6) + 'x'), null);
+  assert(Date.now() - before < 1000, 'line breaks take no time');
   for (const bad of ['', 'AQ', '%%%', 'A'.repeat(500000), '_'.repeat(300)]) assert.equal(replays.fromCode(bad), null);
 });
 

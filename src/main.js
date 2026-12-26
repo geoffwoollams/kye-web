@@ -198,7 +198,7 @@ function watch(replay) {
   ui.closeAll();
   start({ key: null, level: replay.level, from: 'replay', replay });
   resume();
-  const own = app.levels[replay.key];
+  const own = app.keys.includes(replay.key) && app.levels[replay.key];
   if (replay.key && (!own || toLink(clean(parseLevel(own))) !== toLink(replay.level))) ui.note('This is not the level as it is in the game.');
 }
 
@@ -383,7 +383,7 @@ function events(list) {
 }
 
 // Asks for one more frame. Nothing runs while nothing moves.
-function wake() { if (!asked && view) asked = requestAnimationFrame(frame); }
+function wake() { if (!asked && world) asked = requestAnimationFrame(frame); }
 
 function frame(now) {
   asked = 0;
@@ -460,6 +460,8 @@ function wire() {
   addEventListener('pointerdown', () => { sound.wake(); }, true);
   addEventListener('keydown', () => sound.wake(), true);
   addEventListener('resize', resize);
+  // Some browsers tell of a turned phone before the page has its new size.
+  if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(resize)).observe($('stage'));
   touch.addEventListener && touch.addEventListener('change', resize);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { pause(); sound.rest(); } else { clock.reset(); wake(); }

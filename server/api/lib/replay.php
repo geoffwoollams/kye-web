@@ -39,6 +39,19 @@ function replay_head(string $text): ?array
     if (($bytes[0] ?? '') !== "\x01" || $steps < 1 || $steps > 0x7fffff || $level === '' || $at >= strlen($bytes)) {
         return null;
     }
+    // The input has to last as long as the game did.
+    $run = 0;
+    while ($run < $steps) {
+        if ($at >= strlen($bytes)) {
+            return null;
+        }
+        $at += ord($bytes[$at]) & 32 ? 3 : 1;
+        $more = $number();
+        if ($more < 1) {
+            return null;
+        }
+        $run += $more;
+    }
     $flags = ord($bytes[1]);
     return ['key' => $key, 'ms' => max(1, (int) round($steps * 1000 / 60)), 'won' => ($flags & 1) !== 0, 'cheated' => ($flags & 2) !== 0];
 }

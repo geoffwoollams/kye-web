@@ -697,7 +697,7 @@ check('the longest report', $guest->post('report.php', ['message' => str_repeat(
 echo "# Replays\n";
 fresh_limits();
 $count_up = static function (int $v): string { $s = ''; while ($v > 127) { $s .= chr($v % 128 + 128); $v = intdiv($v, 128); } return $s . chr($v); };
-$replay = static function (string $key, int $steps, int $flags = 1, string $input = "\x05\x0a", int $version = 1) use ($count_up): string {
+$replay = static function (string $key, int $steps, int $flags = 1, string $input = "\x05\xff\x7f", int $version = 1) use ($count_up): string {
     $s = chr($version) . chr($flags) . "\0\0\0\x07" . $count_up($steps) . $count_up(1790000000);
     foreach (['3.1.0016', $key, 'the level as in a link, which is longer than this'] as $part) { $s .= $count_up(strlen($part)) . $part; }
     return rtrim(strtr(base64_encode($s . $input), '+/', '-_'), '=');
@@ -712,15 +712,15 @@ check('the ten fastest stay', $times() === range(88000, 97000, 1000), $times());
 $send(12, $replay('first', 5400));
 $send(20, $replay('first', 5880));
 check('slower ones change nothing', $times() === range(88000, 97000, 1000), $times());
-$send(3, $replay('first', 600, 1, "\x05\x0b"));
+$send(3, $replay('first', 600, 1, "\x05\xfe\x7f"));
 $send(12, $replay('first', 60));
 check('a better one replaces the own one', array_slice($times(), 0, 3) === [1000, 10000, 89000] && count($times()) === 10, $times());
-check('it is kept as it was sent', sql("SELECT replay FROM replays WHERE level_key = 'first' AND best_ms = 10000")[0][0] === $replay('first', 600, 1, "\x05\x0b"));
+check('it is kept as it was sent', sql("SELECT replay FROM replays WHERE level_key = 'first' AND best_ms = 10000")[0][0] === $replay('first', 600, 1, "\x05\xfe\x7f"));
 sql("UPDATE replays SET hidden = 1 WHERE best_ms = 1000");
 $send(12, $replay('first', 30));
 check('one that was taken out does not come back', $times('hidden = 1') === [1000] && $times()[0] === 10000, $times());
 $rows = number('SELECT COUNT(*) FROM replays');
-foreach (['lost' => $replay('first', 60, 0), 'with cheats' => $replay('first', 60, 3), 'an unknown level' => $replay('nonsense', 60), 'no input' => $replay('first', 60, 1, ''), 'no steps' => $replay('first', 0),
+foreach (['lost' => $replay('first', 60, 0), 'with cheats' => $replay('first', 60, 3), 'an unknown level' => $replay('nonsense', 60), 'no input' => $replay('first', 60, 1, ''), 'too little input' => $replay('first', 60, 1, "\x05\x0a"), 'input cut off' => $replay('first', 60, 1, "\x25\x01"), 'no steps' => $replay('first', 0),
     'another format' => $replay('first', 60, 1, 'x', 2), 'cut off' => substr($replay('first', 60), 0, 60), 'too long' => $replay('first', 60, 1, str_repeat('x', 46000)), 'nonsense' => str_repeat('_', 500), 'other characters' => $replay('first', 60) . '%'] as $what => $text) {
     check("refused: $what", is_error($a = $send(50, $text), 400, 'bad-request'), $a);
 }

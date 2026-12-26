@@ -114,7 +114,7 @@ export function fromCode(code) {
 
 export const toText = r => `KYR_${toCode(r)}_KYR`;
 export function fromText(text) {
-  const m = /^\s*KYR_([\w-]+)_KYR\s*$/m.exec(text);
+  const m = /^KYR_([\w-]+)_KYR$/.exec(text.trim());
   return m && fromCode(m[1]);
 }
 

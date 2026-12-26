@@ -284,6 +284,18 @@ jobs.push(['time limits and lives', 'chromium', {}, async ({ open }) => {
   await until(page, 'failed');
 }]);
 
+for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['turning a phone in a level', engine, { viewport: { width: 390, height: 844 } }, async ({ open }) => {
+  const page = await open();
+  await play(page, board('K', '', '*'));
+  const fills = (w, h) => page.waitForFunction(([w, h]) => { const r = document.getElementById('board').getBoundingClientRect(); return innerWidth === w && r.left >= 0 && r.top >= 0 && r.right <= w && r.bottom <= h && Math.max(r.width / w, r.height / h) > 0.8; }, [w, h]);
+  await fills(390, 844);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await fills(844, 390);
+  assert.equal(await top(page), 'game', 'it goes on');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fills(390, 844);
+}]);
+
 jobs.push(['move limit and darkness', 'chromium', {}, async ({ open }) => {
   const page = await open();
   const rules = (options, ...lines) => page.evaluate(([rows, options]) => kye.play({ name: 'Rules', hint: '', message: '', rows, options }, 'link'), [board(...lines), options]);
@@ -380,6 +392,11 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['replays: sav
   await until(other, 'replay-over');
   await other.click('text="Keep it"');
   assert.equal(await other.evaluate(() => JSON.parse(localStorage.getItem('kye_replays')).length), 1);
+  // A level key that is no level, and the rest still starts.
+  const odd = await other.evaluate(() => { const c = JSON.parse(localStorage.getItem('kye_replays'))[0].code; return btoa(atob(c.replace(/-/g, '+').replace(/_/g, '/')).replace('\x05first', '\x0bconstructor')).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_'); });
+  const strange = await open('#replay=' + odd);
+  await strange.waitForFunction(() => kye.account.reached);
+  assert.match(await strange.textContent('#note'), /not the level as it is/);
   const bad = await open('#replay=AAAA');
   assert.match(await bad.textContent('#note'), /does not hold a replay/);
 }]);

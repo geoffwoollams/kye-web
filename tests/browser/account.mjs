@@ -129,6 +129,13 @@ async function all(kind) {
   await e.signIn('google', tag);
   await e.page.waitForFunction(k => kye.levelOf(k).name === document.getElementById('level-name').textContent, keys[5]);
 
+  // A bug report reaches the server.
+  await e.page.click('[data-go=settings]');
+  await e.page.click('text=Report a bug');
+  await e.page.locator('#report textarea').fill('From ' + tag);
+  await e.page.click('#report >> text="Send"');
+  await e.page.waitForFunction(() => /was sent/.test(document.getElementById('note').textContent));
+
   // An error on the way there and back shows the game.
   await e.page.goto(HOME + 'api/login.php?provider=nobody');
   assert.equal(e.page.url().replace(/#.*/, ''), HOME);

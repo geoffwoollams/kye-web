@@ -204,6 +204,8 @@ static class Program
             double now = r.ReadDouble();
             if (only >= 0 && run != only) { r.BaseStream.Seek(count * 6L, SeekOrigin.Current); continue; }
             UnityEngine.Random.State = seed;
+            AppController.Instance.settings.GodMode = seed % 5 == 1;
+            AppController.Instance.settings.UnlimitedLives = seed % 5 == 2 || seed % 10 == 1;
             Time.time = (float)now;
             Private.LastAuto(g) = 0; Private.NextMove(g) = 0; Private.Raw(g) = Vector2Int.zero; Private.Initial(g) = false; Private.Follow(g) = false;
             foreach (var b in keys) Button(b, false, false);

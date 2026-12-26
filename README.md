@@ -23,13 +23,15 @@ Kye is a puzzle game by Colin Garbutt from 1992. You are the green circle. Colle
 | Touch | Swipe and hold, tap for one step, or the buttons on the screen | |
 | Controller | Stick or direction pad | Start menu, Y restarts |
 
-The keys can be changed in the settings. There you also find the sound volume and less movement on the screen. On the main menu, R plays a random level.
+The keys can be changed in the settings. There you also find the sound volume and less movement on the screen. Cheats are there too: all levels open, unlimited lives and god mode. On the main menu, R plays a random level.
 
 In the editor, P plays the level and Esc opens its menu. Page Up and Page Down, Tab or the mouse wheel change the item, the right button removes one, putting the same item again turns it, K copies the level as text, and Ctrl+Z takes back the last change.
 
 ## Your data
 
-Without signing in, everything stays in your browser. With an account the server keeps your name and number at Google, Microsoft or Discord, your best times and the last level; you can download or delete all of it in the game. A site can also switch on an event log: then the game reports when it is started and when a level is started, finished or lost, with a random number for the browser and the kind of browser.
+Without signing in, everything stays in your browser. With an account the server keeps your name and number at Google, Microsoft or Discord, your best times and the last level; you can download or delete all of it in the game. A site can also switch on an event log: then the game reports when it is started and when a level is started, restarted, finished (with the time) or lost, and whether cheats are on, with a random number for the browser and the kind of browser and system.
+
+A bug can be reported in the settings or the help. The server keeps what you write, and the details about the game and the browser that are shown below it, unless you leave them out.
 
 ## Thanks
 

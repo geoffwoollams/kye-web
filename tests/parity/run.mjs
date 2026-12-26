@@ -151,6 +151,11 @@ class Player {
 function play(level, seed, start, frames, each) {
   const clock = clockOf(start), random = numbers(seed);
   const w = new World(level, random, clock, f(start)), keys = new Keys();
+  // Some play with cheats. Kye for Unity stops working when a sploder takes a Kye that cannot die, so such a run ends there.
+  w.god = seed % 5 === 1;
+  w.endless = seed % 5 === 2 || seed % 10 === 1;
+  const boom = w.boom;
+  w.boom = (x, y) => { const i = w.at(x, y); if (w.god && i !== null && i.kind.kye) w.blown = true; boom.call(w, x, y); };
   each(w, null);
   for (let n = 0; ; n++) {
     const i = frames(w, n);
@@ -182,9 +187,10 @@ if (command === 'make') {
     let n = 0, c = 0, last;
     play(levels[l], runSeed, start, (w, step) => {
       last = w.state;
-      if (step >= steps || w.state !== 'playing') return null;
+      if (step >= steps || w.state !== 'playing' || w.blown) return null;
       return { ...player.input(w), ticks: clockName === 'uneven' ? frameNumbers.int(240, 2400) : 1000 };
     }, (w, i) => {
+      if (w.blown) return;
       if (i) {
         const o = 20 + n++ * 6;
         recorded.writeUInt16LE(i.ticks, o);

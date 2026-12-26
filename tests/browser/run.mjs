@@ -112,9 +112,7 @@ for (const engine of ['chromium', 'firefox', 'webkit']) {
     // A swipe is one step, held it goes on, and turns without lifting the finger.
     await send('pointerdown', cx, cy);
     await send('pointermove', cx + 60, cy + 5);
-    await page.waitForTimeout(700);
-    const [x2] = await kye();
-    assert(x2 >= x + 4, `held: ${x} to ${x2}`);
+    await page.waitForFunction(x => window.kye.world().kye.x >= x + 4, x);
     await send('pointermove', cx + 62, cy + 70);
     await page.waitForTimeout(150);
     await send('pointerup', cx + 62, cy + 70);
@@ -231,6 +229,8 @@ jobs.push(['two tabs do not undo each other', 'chromium', {}, async ({ open }) =
   assert.deepEqual(await a.evaluate(() => { kye.store.refresh(); return kye.store.mine.map(m => m.name); }), ['one', 'two']);
   assert.equal(await a.evaluate(() => kye.store.last.key), 'second');
   await a.evaluate(() => kye.store.clear());
+  // The browser takes a moment to tell the other tab.
+  await b.waitForFunction(() => !JSON.parse(localStorage.getItem('kye')).best.first);
   await b.evaluate(() => kye.playKey('first'));
   assert.deepEqual(await best(b), {});
   await a.close();
@@ -423,6 +423,88 @@ jobs.push(['held keys go on after a restart, R and N', 'chromium', {}, async ({ 
   assert.equal(await page.textContent('#level-name'), 'PASTED');
 }]);
 
+jobs.push(['cheats', 'chromium', {}, async ({ open }) => {
+  const page = await open();
+  await page.click('[data-go=settings]');
+  assert.equal(await page.locator('#cheats').isVisible(), false);
+  await page.getByLabel('Enable cheats').check();
+  for (const name of ['Unlock all levels', 'Unlimited lives', 'God mode']) await page.getByLabel(name).check();
+  await page.keyboard.press('Escape');
+  await page.click('[data-go=levels]');
+  assert.equal(await page.locator('.level.locked').count(), 0);
+  await page.keyboard.press('Escape');
+  const beside = board('', '', 'KT', '', '*');
+  await play(page, beside);
+  await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(() => kye.world().lives), 3, 'god mode');
+  await page.evaluate(() => { kye.store.change(() => { delete kye.store.settings.god; }); kye.applySettings(); });
+  await page.waitForTimeout(400);
+  assert.deepEqual(await page.evaluate(() => [kye.world().lives, kye.world().state]), [3, 'playing'], 'unlimited lives');
+  await finishFirst(page);
+  assert.match(await page.textContent('#complete .time'), /not kept/);
+  assert.deepEqual(await best(page), {});
+  // Without the main switch nothing of it counts.
+  await page.evaluate(() => { kye.store.change(() => { delete kye.store.settings.cheats; }); kye.applySettings(); });
+  assert.equal(await page.evaluate(() => kye.store.unlocked(kye.keys[5])), false);
+  await finishFirst(page);
+  assert.deepEqual(Object.keys(await best(page)), ['first']);
+}]);
+
+for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['events and bug reports', engine, { serviceWorkers: 'block' }, async ({ open, context }) => {
+  const events = [], reports = [];
+  let answer = 200, late;
+  const wait = new Promise(ok => { late = ok; });
+  await context.route('**/api/session.php', async r => { await wait; await r.fulfill({ json: { user: null, providers: [], csrf: null, events: '/log.php' } }); });
+  await context.route('**/log.php', r => { events.push(r.request().postDataJSON()); return r.fulfill({ status: 200, body: 'ok' }); });
+  await context.route('**/api/report.php', r => { reports.push(r.request().postDataJSON()); return r.fulfill({ status: answer, json: answer === 200 ? { ok: true } : { error: 'internal' } }); });
+  const page = await open();
+  await finishFirst(page); // before the server has answered
+  assert.equal(events.length, 0);
+  late();
+  const got = async n => { for (let t = 0; t < 50 && events.length < n; t++) await page.waitForTimeout(50); return events.splice(0).sort((a, b) => a.event.localeCompare(b.event)); };
+  let list = await got(3);
+  assert.deepEqual(list.map(e => [e.event, e.level]), [['launch', undefined], ['level_complete', 'FIRST'], ['level_started', 'first']]);
+  assert(list.every(e => /^[0-9a-f]{32}$/.test(e.pid) && e.pid === list[0].pid && e.version === '1.0.0'));
+  assert.match(list[0].browser, { chromium: /Chrome \d+/, firefox: /Firefox \d+/, webkit: /Safari \d+/ }[engine]);
+  assert(list[0].os && list[0].platform === 'Web' && list[1].time > 0 && !('cheats' in list[1]));
+  await page.evaluate(() => { kye.store.change(() => { kye.store.settings.cheats = true; }); kye.playKey('first'); });
+  await page.keyboard.press('r');
+  list = await got(2);
+  assert.deepEqual(list.map(e => [e.event, e.level, e.cheats]), [['level_restarted', 'FIRST', true], ['level_started', 'first', true]]);
+  await page.evaluate(() => { kye.world().fail('Test'); });
+  assert.deepEqual((await got(1)).map(e => [e.event, e.level, e.reason]), [['level_failed', 'FIRST', 'Test']]);
+  // Levels from elsewhere and tests in the editor are not counted.
+  await play(page, board('K*'));
+  await page.keyboard.press('r');
+  await page.keyboard.press('ArrowRight');
+  await until(page, 'complete');
+  await page.waitForTimeout(200);
+  assert.deepEqual(events, []);
+
+  await page.click('#complete >> text="Main menu"');
+  await page.click('[data-go=help]');
+  await page.click('text=Report a bug');
+  await page.click('#report >> text="Send"');
+  assert.equal(reports.length, 0, 'nothing written');
+  await page.locator('#report textarea').click();
+  await page.keyboard.type('Rrr <b>stuck</b>');
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await page.evaluate(() => document.activeElement.tagName), 'TEXTAREA');
+  answer = 500;
+  await page.click('#report >> text="Send"');
+  await page.waitForFunction(() => /could not be sent/.test(document.getElementById('note').textContent));
+  await page.keyboard.press('Escape');
+  await page.click('text=Report a bug');
+  assert.equal(await page.inputValue('#report textarea'), 'Rrr <b>stuck</b>', 'still there');
+  answer = 200;
+  await page.getByLabel('How to reach you').fill('me');
+  await page.click('#report >> text="Send"');
+  await until(page, 'help');
+  assert.equal(reports[1].message, 'Rrr <b>stuck</b>');
+  assert.equal(reports[1].contact, 'me');
+  assert.match(reports[1].details, /Version: 1\.0\.0\nLevel: /);
+}]);
+
 for (const [w, hh, touch] of [[320, 568, true], [390, 844, true], [844, 390, true], [768, 1024, true], [1366, 768, false], [2560, 1440, false], [3840, 2160, false]]) {
   jobs.push([`fits ${w} × ${hh}`, 'chromium', { viewport: { width: w, height: hh }, hasTouch: touch, isMobile: touch, deviceScaleFactor: touch ? 3 : 1 }, async ({ open }) => {
     const page = await open();
@@ -437,6 +519,11 @@ for (const [w, hh, touch] of [[320, 568, true], [390, 844, true], [844, 390, tru
       if (shots) await page.screenshot({ path: `${shots}/${w}-${what}.png` });
     };
     await fits('menu');
+    await page.click('[data-go=settings]');
+    await page.click('text=Report a bug');
+    await fits('report');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
     for (const s of ['levels', 'settings', 'help', 'editor']) { await page.click(`[data-go=${s}]`); await fits(s); await page.locator('.screen.full .top button').first().click(); }
     await page.click('[data-go=play]');
     await page.waitForTimeout(200);

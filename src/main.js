@@ -6,7 +6,7 @@ import { Clock, STEP } from './clock.js';
 import { Input } from './input.js';
 import * as sound from './sound.js';
 import { Store, readUnitySave } from './store.js';
-import { Account } from './account.js';
+import { Account, machine } from './account.js';
 import * as ui from './ui.js';
 import { h, button } from './ui.js';
 import { fromLink } from './share.js';
@@ -49,8 +49,8 @@ async function begin() {
   openLink();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   app.account.changed = accountChanged;
+  app.account.report('launch', { platform: 'Web', ...machine() });
   await app.account.load();
-  app.account.report('launch', { platform: 'Web', os: navigator.userAgent.slice(0, 200) });
   return signedIn();
 }
 
@@ -136,6 +136,7 @@ function load(key) { start({ key, level: levelOf(key), from: '' }); }
 function start(next) {
   game = next;
   world = new World(game.level);
+  cheat();
   view.start();
   input.release();
   clock.reset();
@@ -147,13 +148,24 @@ function start(next) {
   wake();
 }
 
+function cheat() {
+  const { cheats, lives, god } = app.store.settings;
+  world.endless = !!(cheats && lives);
+  world.god = !!(cheats && god);
+}
+
+// Only the built-in levels are counted. Names as Kye for Unity sends them.
+function tell(event, level, more) {
+  if (game.key) app.account.report(event, { level, ...more, ...(app.store.settings.cheats && { cheats: true }) });
+}
+
 function playKey(key) {
   played = true;
   app.store.played(key);
   app.account.later();
   ui.closeAll();
   load(key);
-  app.account.report('level_started', { level: game.level.name });
+  tell('level_started', key);
   resume();
 }
 
@@ -164,7 +176,7 @@ function play(level, from) {
 }
 
 function restart() {
-  app.account.report('level_restarted', { level: game.level.name });
+  tell('level_restarted', game.level.name);
   ui.closeAll();
   start(game);
   resume();
@@ -188,7 +200,7 @@ const ACTIONS = {
   play: () => playKey(app.store.unlocked(game.key) ? game.key : latest()),
   random() {
     const open = app.keys.filter(k => app.store.unlocked(k)), key = open[Math.floor(Math.random() * open.length)];
-    app.account.report('random_level', { level: levelOf(key).name });
+    app.account.report('random_level', { level: key });
     playKey(key);
   },
   levels: () => showLevels(app),
@@ -198,7 +210,7 @@ const ACTIONS = {
   account: () => showAccount(app),
 };
 
-Object.assign(app, { playKey, play, levelOf, applySettings, input, edit: key => app.editor.open(levelOf(key)), toMenu, world: () => world });
+Object.assign(app, { playKey, play, levelOf, applySettings, input, edit: key => app.editor.open(levelOf(key)), toMenu, world: () => world, game: () => game });
 app.editor = new Editor(app);
 
 // ---- The bar ------------------------------------------------------------------------------------------------------
@@ -259,17 +271,19 @@ function toMenu() {
 function ended() {
   stop();
   const won = world.state === 'complete', next = won && neighbour(1), name = game.level.name;
-  let line = won ? game.level.message : world.reason, times = null;
+  let line = won ? game.level.message : world.reason, times = null, more = { reason: world.reason };
   if (won) {
     sound.play('complete');
     const ms = Math.max(1, Math.round(world.elapsed * STEP * 1000));
-    if (game.key) {
+    more = { time: ms };
+    if (world.cheated) times = `Time ${ui.time(ms)}, not kept because of the cheats`;
+    else if (game.key) {
       const before = app.store.best[game.key], better = app.store.finish(game.key, ms);
       app.account.later();
       times = `Time ${ui.time(ms)}` + (better ? (before ? ', a new best time!' : '') : `, best ${ui.time(before)}`);
     } else times = `Time ${ui.time(ms)}`;
   }
-  if (game.from !== 'editor') app.account.report(won ? 'level_complete' : 'level_failed', { level: name });
+  tell(won ? 'level_complete' : 'level_failed', name, more);
   const last = won && game.key && !next;
   const s = h('section', { id: won ? 'complete' : 'failed', class: 'screen center', role: 'dialog', 'aria-label': won ? 'Level complete' : 'Level failed' },
     h('h2', {}, won ? 'Level complete' : 'Level failed'), h('p', {}, line || ''), times && h('p', { class: 'time' }, times), last && h('p', {}, 'That was the last level.'),
@@ -339,6 +353,7 @@ function applySettings() {
   sound.setVolume(s.volume === undefined ? 0.8 : s.volume);
   view.calm = s.motion === 'less' || (s.motion !== 'full' && calmer.matches);
   view.all = true;
+  cheat();
   input.setKeys(s.keys);
   resize();
 }

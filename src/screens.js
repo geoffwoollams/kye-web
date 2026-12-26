@@ -2,7 +2,7 @@ import * as ui from './ui.js';
 import { h, button, fill } from './ui.js';
 import { drawIcon } from './view/view.js';
 import { DEFAULT_KEYS } from './input.js';
-import { NAMES } from './account.js';
+import { NAMES, machine } from './account.js';
 import * as share from './share.js';
 import * as sound from './sound.js';
 
@@ -101,6 +101,10 @@ export function showSettings(app) {
   const row = (title, small, control) => h('label', { class: 'row' }, h('span', {}, title, small && h('small', {}, small)), control);
   const choose = (name, now, options) => h('select', { onchange: e => set(name, e.target.value) }, options.map(([v, t]) => h('option', { value: v, selected: v === now }, t)));
 
+  const check = (name, title, small) => row(title, small, h('input', { type: 'checkbox', checked: !!s[name], onchange: e => { set(name, e.target.checked || undefined); cheats.hidden = !s.cheats; } }));
+  const cheats = h('div', { id: 'cheats', hidden: !s.cheats },
+    check('unlock', 'Unlock all levels', ''), check('lives', 'Unlimited lives', 'Times are not kept.'), check('god', 'God mode', 'Nothing kills Kye. Times are not kept.'));
+
   let endKey = () => {}; // stops waiting for a key
   const keyRows = h('div', {});
   const drawKeys = () => {
@@ -153,6 +157,7 @@ export function showSettings(app) {
       install && button('Install the game', 'green', () => { install.prompt(); install = null; })),
     h('h3', {}, 'Keys'), keyRows,
     button('Standard keys', 'grey', () => { set('keys', undefined); drawKeys(); }),
+    h('h3', {}, 'Cheats'), check('cheats', 'Enable cheats', ''), cheats,
     h('h3', {}, 'Progress'),
     h('p', { class: 'soft' }, 'Best times are kept in this browser' + (app.account.user ? ' and in your account.' : '.')),
     !app.account.user && button('Erase progress', 'orange', async () => {
@@ -160,7 +165,8 @@ export function showSettings(app) {
         app.store.clear();
         ui.note('Progress erased.');
       }
-    }));
+    }),
+    h('h3', {}, 'Something wrong?'), button('Report a bug', 'yellow', () => showReport(app)));
   ui.open(ui.screen('settings', 'Settings', {}, h('div', { class: 'scroll' }, body)), { back: () => { endKey(); ui.close(); } });
 }
 
@@ -210,14 +216,49 @@ export function showHelp(app) {
       drawIcon(c, app.sheet, name, 48);
       return h('div', { class: 'thing' }, c, h('div', {}, h('b', {}, title), text));
     }),
+    h('h3', {}, 'Something wrong?'), button('Report a bug', 'yellow', () => showReport(app)),
     h('h3', {}, 'About'),
     h('p', {}, 'Kye was created by Colin Garbutt in 1992. The levels are by Colin Garbutt and the players who have made and shared them since; their names are in the levels.'),
-    app.account.events && h('p', {}, 'The game tells this site when it is started and when a level is started, finished or lost, together with a random number for this browser and the kind of browser.'),
+    app.account.events && h('p', {}, 'The game tells this site when it is started and when a level is started, restarted, finished (with the time) or lost, and whether cheats are on, together with a random number for this browser and the kind of browser and system.'),
     h('p', {}, `Kye for the web ${VERSION}. Copyright (C) 2026 Geoff Woollams. This program comes with absolutely no warranty. It is free software under the GNU General Public License, version 3 or later, and you are welcome to share it under its conditions: `, link('licence', 'legal/LICENSE.txt'), ', ', link('notice', 'legal/NOTICE.txt'), ', ', link('parts by others', 'legal/THIRD-PARTY.txt'), ', ', link('source code', 'https://github.com/geoffwoollams/kye-web'), '.'),
     h('p', {}, 'Based on Kye by Geoff Woollams, https://github.com/geoffwoollams/Kye'),
     h('p', {}, 'Based on kye-web by Geoff Woollams, https://github.com/geoffwoollams/kye-web'));
   ui.open(ui.screen('help', 'Help', {}, h('div', { class: 'scroll', tabindex: 0 }, body)));
 }
+
+// ---- A bug report ------------------------------------------------------------------------------------------------------
+
+let unsent = ''; // what was written and not sent yet
+
+export function showReport(app) {
+  const world = app.world(), game = app.game(), { os, browser } = machine(), { settings } = app.store;
+  const cheats = settings.cheats ? ['unlock', 'lives', 'god'].filter(c => settings[c]).join(', ') || 'none of them' : 'off';
+  const details = [`Version: ${VERSION}`, `Level: ${game.level.name}${game.key ? '' : ' (not built in)'}`, `State: ${world.state}, ${world.lives} lives, ${world.diamonds} diamonds, Kye at ${world.kye.x}, ${world.kye.y}, step ${world.elapsed}`,
+    `Cheats: ${cheats}`, `Browser: ${browser}, ${os}`, `Window: ${innerWidth} x ${innerHeight}, ratio ${Math.round(devicePixelRatio * 100) / 100}${input(app)}`].join('\n');
+  const text = h('textarea', { maxLength: 4000, rows: 6, value: unsent, oninput: () => { unsent = text.value; } });
+  const contact = h('input', { type: 'text', maxLength: 200, autocomplete: 'off' }), along = h('input', { type: 'checkbox', checked: true });
+  const send = button('Send', 'green', async () => {
+    if (!text.value.trim()) { ui.note('Write what went wrong first.'); text.focus(); return; }
+    send.disabled = true;
+    try {
+      await app.account.complain({ message: text.value, contact: contact.value, details: along.checked ? details : '' });
+      unsent = '';
+      if (ui.current() && ui.current().element === s) ui.close();
+      ui.note('Thank you. The report was sent.');
+    } catch (e) {
+      ui.note(e.message === 'rate-limit' ? 'Too many reports from here. Please try again later.' : 'The report could not be sent. Please try again later.');
+      send.disabled = false;
+    }
+  });
+  const s = ui.screen('report', 'Report a bug', {}, h('div', { class: 'scroll' }, h('div', { class: 'inner' },
+    h('label', { class: 'field' }, 'What went wrong, and what did you do before?', text),
+    h('label', { class: 'field' }, 'How to reach you, if you like an answer', contact),
+    h('label', { class: 'row' }, h('span', {}, 'Send these details too', h('small', { class: 'lines' }, details)), along),
+    h('div', { class: 'buttons' }, send))));
+  ui.open(s, { first: text });
+}
+
+const input = app => (app.input.pads ? ', controller' : '') + (matchMedia('(pointer: coarse)').matches ? ', touch' : '');
 
 // ---- Account ------------------------------------------------------------------------------------------------------
 

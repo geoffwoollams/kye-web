@@ -102,7 +102,7 @@ export function steer(way) {
     active.dispatchEvent(new Event('change', { bubbles: true }));
     return;
   }
-  const all = [...top.element.querySelectorAll('button:not(:disabled):not([aria-disabled=true]), input, select, a[href]')].filter(e => e.offsetParent !== null);
+  const all = [...top.element.querySelectorAll('button:not(:disabled):not([aria-disabled=true]), input, select, textarea, a[href]')].filter(e => e.offsetParent !== null);
   if (!active || !all.includes(active)) { if (all[0]) all[0].focus(); return; }
   const a = active.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
   const across = way === 'left' || way === 'right', sign = way === 'left' || way === 'up' ? -1 : 1;
@@ -140,7 +140,7 @@ export function attachKeys() {
     const t = e.target, writes = t.tagName === 'INPUT' && t.type !== 'checkbox' && t.type !== 'range';
     if (e.key === 'Escape') { e.preventDefault(); back(); return; }
     const way = ARROWS[e.key];
-    if (!way || (writes && (way === 'left' || way === 'right')) || t.tagName === 'SELECT' || (t.type === 'range' && (way === 'left' || way === 'right'))) return;
+    if (!way || (writes && (way === 'left' || way === 'right')) || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || (t.type === 'range' && (way === 'left' || way === 'right'))) return;
     e.preventDefault();
     if (!e.repeat || began === e.code) steer(way); // not a key still held from the game
   });
@@ -149,7 +149,7 @@ export function attachKeys() {
 // There is always one control that is chosen. The mouse chooses what it moves over, and a click beside the controls
 // leaves the choice as it is.
 export function attachPointer() {
-  const writes = e => e && e.tagName === 'INPUT' && e.type !== 'checkbox' && e.type !== 'range';
+  const writes = e => e && (e.tagName === 'TEXTAREA' || e.tagName === 'INPUT') && e.type !== 'checkbox' && e.type !== 'range';
   let x = -1, y = -1;
   addEventListener('pointermove', e => {
     if (e.pointerType === 'touch' || e.pointerType === 'pen' || (e.clientX === x && e.clientY === y)) return; // what moved was the page

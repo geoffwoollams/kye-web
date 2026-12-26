@@ -224,8 +224,8 @@ if ($argv[1] !== 'main') {
         $a = $b->get($path);
         check("$argv[1]: GET $path", is_error($a, 503, 'unavailable') && microtime(true) - $start < 60, $a);
     }
-    foreach (['sync.php', 'logout.php', 'unlink.php', 'delete.php'] as $path) {
-        $a = $b->post($path, ['levels' => new stdClass()]);
+    foreach (['sync.php', 'logout.php', 'unlink.php', 'delete.php', 'report.php'] as $path) {
+        $a = $b->post($path, ['message' => 'x', 'levels' => new stdClass()]);
         check("$argv[1]: POST $path", is_error($a, 503, 'unavailable'), $a);
     }
     echo "$count checks, $failed failed\n";
@@ -672,6 +672,26 @@ check('nothing of it is in the log as an error', $log() === $logged, array_slice
 check('the tables are still there', number('SELECT COUNT(*) FROM users') > 3);
 check('still signed in', $b->session()['user'] !== null);
 
+echo "# Bug reports\n";
+fresh_limits();
+$guest = new Browser();
+$own = ['Content-Type: application/json', 'Origin: ' . SITE];
+$last = static fn(): array => sql('SELECT message, contact, details, done FROM bug_reports ORDER BY id DESC LIMIT 1')[0] ?? [];
+$a = $guest->post('report.php', ['message' => " Kye is\r\nstuck <b>'; DROP TABLE users;-- 😀\0 ", 'contact' => "me\n@example", 'details' => "a\nb"], $own);
+check('a guest reports a bug', $a->status === 200 && $a->json() === ['ok' => true] && !isset($a->headers['set-cookie']), $a);
+check('it is kept as it was written', $last() === ["Kye is\nstuck <b>'; DROP TABLE users;-- 😀", 'me @example', "a\nb", 0], $last());
+$reports = number('SELECT COUNT(*) FROM bug_reports');
+foreach ([['{}', 'empty'], ['{"message":" \n "}', 'empty'], ['{"message":5}', 'bad-request'], ['{"message":"x","contact":[]}', 'bad-request'], ['[]', 'bad-request'], ["{\"message\":\"\xff\"}", 'bad-request'],
+    [json_encode(['message' => str_repeat('é', 4001)]), 'too-long'], [json_encode(['message' => 'x', 'contact' => str_repeat('x', 201)]), 'too-long']] as $i => [$body, $error]) {
+    check("report $i is refused: $error", is_error($a = $guest->post('report.php', $body, $own), 400, $error), $a);
+}
+fresh_limits();
+check('a report from another site is refused', is_error($a = $guest->post('report.php', '{"message":"x"}', ['Content-Type: application/json', 'Origin: https://evil.example']), 403, 'origin'), $a);
+check('a report by a form is refused', is_error($a = $guest->post('report.php', '{"message":"x"}', ['Content-Type: text/plain', 'Origin: ' . SITE]), 415, 'content-type'), $a);
+check('a report is a POST', $guest->get('report.php')->status === 405);
+check('none of these was kept', number('SELECT COUNT(*) FROM bug_reports') === $reports);
+check('the longest report', $guest->post('report.php', ['message' => str_repeat('😀', 4000), 'details' => str_repeat('é', 2000)], $own)->status === 200 && mb_strlen($last()[0]) === 4000);
+
 echo "# Files\n";
 $guest = new Browser();
 $paths = [
@@ -734,6 +754,7 @@ check('sync', $many(static fn() => $b->post('sync.php', '{"levels":{}}'), 120));
 check('delete', $many(static fn() => $b->post('delete.php', '{}'), 10));
 check('unlink', $many(static fn() => $b->post('unlink.php', '{}'), 30));
 check('export', $many(static fn() => $b->get('export.php'), 20));
+check('report', $many(static fn() => $guest->post('report.php', '{"message":"x"}', $own), 10));
 fresh_limits();
 $b->get('login.php?provider=google');
 check('no address is stored', number('SELECT COUNT(*) FROM rate_limits WHERE LENGTH(bucket) = 32') === 1);

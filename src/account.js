@@ -10,6 +10,7 @@ export class Account {
     this.providers = [];
     this.csrf = null;
     this.events = '';
+    this.waiting = []; // events that could not be sent yet
     this.reached = false;
     this.busy = null;
     this.timer = 0;
@@ -26,6 +27,7 @@ export class Account {
       this.csrf = s.csrf || null;
       this.events = typeof s.events === 'string' ? s.events : '';
       this.reached = true;
+      this.flush();
       // The answer brought the cookie back as it was when it was asked.
       if (this.store.bake()) this.later();
     } catch (e) { this.reached = false; }
@@ -122,11 +124,36 @@ export class Account {
     this.changed();
   }
 
+  // Events wait until the server has said where they go, or until there is a connection again.
   report(event, data) {
-    if (!this.events) return;
-    try {
-      fetch(this.events, { method: 'POST', keepalive: true, credentials: 'omit', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pid: this.store.pid, event, version: VERSION, ...data }) }).catch(() => {});
-    } catch (e) { /* not important */ }
+    if (this.reached && !this.events) return;
+    if (this.waiting.push(JSON.stringify({ pid: this.store.pid, event, version: VERSION, ...data })) > 50) this.waiting.shift();
+    if (this.reached) this.flush();
   }
+
+  flush() {
+    const list = this.waiting;
+    this.waiting = [];
+    if (!this.events) return;
+    for (const body of list) {
+      fetch(this.events, { method: 'POST', keepalive: true, credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body })
+        .catch(() => { if (this.waiting.length < 50) this.waiting.push(body); });
+    }
+  }
+
+  // Works without an account. Throws an error with the server's word for it.
+  async complain(report) {
+    const r = await fetch(API + 'report.php', { method: 'POST', credentials: 'omit', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(report) });
+    const answer = await r.json().catch(() => ({}));
+    if (!r.ok || !answer.ok) throw new Error(answer.error || 'http ' + r.status);
+  }
+}
+
+// What the player uses, in a few words.
+export function machine() {
+  const a = navigator.userAgent, find = list => { for (const [name, look] of list) { const m = look.exec(a); if (m) return name + (m[1] ? ' ' + m[1].replace(/_/g, '.') : ''); } return 'Unknown'; };
+  return {
+    os: find([['Windows', /Windows/], ['Android', /Android ?([\d.]*)/], ['iOS', /(?:iPhone|iPad|iPod).*? OS ([\d_]+)/], ['macOS', /Mac OS X/], ['ChromeOS', /CrOS/], ['Linux', /Linux/]]),
+    browser: find([['Edge', /Edg\w*\/(\d+)/], ['Opera', /OPR\/(\d+)/], ['Samsung Internet', /SamsungBrowser\/(\d+)/], ['Firefox', /(?:Firefox|FxiOS)\/(\d+)/], ['Chrome', /(?:Chrome|CriOS)\/(\d+)/], ['Safari', /Version\/(\d+).*Safari/]]),
+  };
 }

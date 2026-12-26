@@ -102,7 +102,8 @@ export class Store {
 
   // The first level, the ones that were finished, and the one after each of those.
   unlocked(key) {
-    const n = this.keys.indexOf(key);
+    const n = this.keys.indexOf(key), { cheats, unlock } = this.settings;
+    if (cheats && unlock && n >= 0) return true;
     return n === 0 || (n > 0 && (!!this.best[key] || !!this.best[this.keys[n - 1]]));
   }
 

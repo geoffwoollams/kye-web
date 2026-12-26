@@ -67,7 +67,7 @@ export class Input {
       if (!bits && !action) return;
       if (!this.playing()) {
         const way = bits || (action in DIRECTIONS ? 1 << DIRECTIONS[action] : 0);
-        if (way && !e.repeat && !/^(INPUT|SELECT)$/.test(e.target.tagName)) this.sources[e.code] = way;
+        if (way && !e.repeat && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) this.sources[e.code] = way;
         return;
       }
       if (e.defaultPrevented) return;

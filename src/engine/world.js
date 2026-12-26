@@ -71,6 +71,8 @@ export class World {
     this.rawX = this.rawY = 0;
     this.follow = false;
     this.lastAuto = 0;
+    this.god = this.endless = false; // cheats: nothing kills Kye, lives are not counted
+    this.cheated = false;
     this.load(level);
   }
 
@@ -258,7 +260,7 @@ export class World {
   }
 
   kill(reason = 'You ran out of lives!') {
-    this.lives--;
+    if (!this.endless) this.lives--;
     this.events.push(['death']);
     if (this.lives > 0) {
       this.events.push(['ghost', this.kye.x, this.kye.y]);
@@ -267,6 +269,7 @@ export class World {
   }
 
   caught() {
+    if (this.god) return false;
     const { x, y } = this.kye;
     const near = i => i !== null && i.kind.kills && !i.stuck;
     if (!(near(this.at(x - 1, y)) || near(this.at(x + 1, y)) || near(this.at(x, y + 1)) || near(this.at(x, y - 1)))) return false;
@@ -346,7 +349,7 @@ export class World {
       return true;
     }
     if (kind.sploder) this.tock(item);
-    if (kind.kills || (kind.blackhole && item.munches <= 0)) {
+    if (!this.god && (kind.kills || (kind.blackhole && item.munches <= 0))) {
       if (kind.blackhole) this.trigger(item);
       this.kill();
       return false;
@@ -574,7 +577,7 @@ export class World {
     else if (kind.diamond) {
       item.alive = false; // it keeps its cell: the level is over
       this.fail('A diamond was destroyed!');
-    } else if (kind.kye) this.kill('Be careful of Sploders!');
+    } else if (kind.kye) { if (!this.god) this.kill('Be careful of Sploders!'); }
     else this.destroy(item, true);
   }
 
@@ -699,6 +702,7 @@ export class World {
     this.now = this.clock.next ? this.clock.next() : this.now + this.clock.tick;
     this.elapsed++;
     this.events.length = 0;
+    if (this.god || this.endless) this.cheated = true;
     this.tickKye(input);
     if (this.running) {
       // New items think from the next step on.

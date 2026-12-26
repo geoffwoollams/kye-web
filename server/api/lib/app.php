@@ -178,8 +178,8 @@ function set_cookie(string $name, string $value, int $seconds, string $path, boo
     ]);
 }
 
-/** Checks a POST before anything else is done with it, and gives its session. */
-function post_session(): array
+/** Refuses a POST that a page of another site has sent. */
+function need_own_page(): void
 {
     $origin = $_SERVER['HTTP_ORIGIN'] ?? null;
     if (($origin !== null && $origin !== origin()) || ($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '') === 'cross-site') {
@@ -188,6 +188,12 @@ function post_session(): array
     if (!preg_match('~^application/json\s*(;|$)~Di', (string) ($_SERVER['CONTENT_TYPE'] ?? ''))) {
         throw new Fail(415, 'content-type');
     }
+}
+
+/** Checks a POST before anything else is done with it, and gives its session. */
+function post_session(): array
+{
+    need_own_page();
     $session = need_session();
     if (!hash_equals($session['csrf'], (string) ($_SERVER['HTTP_X_CSRF'] ?? ''))) {
         throw new Fail(403, 'csrf');

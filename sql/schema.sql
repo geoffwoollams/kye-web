@@ -63,6 +63,17 @@ CREATE TABLE rate_limits (
     KEY expires_at (expires_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE bug_reports (
+    id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    created_at INT UNSIGNED NOT NULL,
+    message    TEXT NOT NULL,
+    contact    VARCHAR(200) NOT NULL,
+    details    TEXT NOT NULL COMMENT 'Version, level, browser and so on, as the game wrote them',
+    done       TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    PRIMARY KEY (id),
+    KEY open_ones (done, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- The providers' public keys.
 CREATE TABLE signing_keys (
     provider   VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,

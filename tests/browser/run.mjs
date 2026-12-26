@@ -1,5 +1,6 @@
 // The game in real browsers, without a server part. Usage: run.mjs [picture folder or -] [part of the names to run, or ! and part of those not to run]
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import * as playwright from 'playwright';
 import { serve } from './serve.mjs';
@@ -202,11 +203,11 @@ jobs.push(['editor: build, play, link, K64, file', 'chromium', { permissions: ['
   const download = await save();
   assert.equal(download.suggestedFilename(), 'Made bhereb.k64');
   await page.click('#editor >> text="Save"');
-  await page.click('text=Save as .kye (legacy)');
+  await page.click('text=Save as .kye (older format)');
   assert.match(await page.textContent('.screen:not([hidden]) >> text=Left out will be'), /time limit 1:30, 1 life, darkness/);
   await page.keyboard.press('Escape');
   await page.click('#editor >> text="Save"');
-  await page.click('text=Save as .kye (legacy)');
+  await page.click('text=Save as .kye (older format)');
   const [old] = await Promise.all([page.waitForEvent('download'), page.click('button:text-is("Save as .kye")')]);
   assert.equal(old.suggestedFilename(), 'Made bhereb.kye');
   await page.click('#editor >> text="Save"');
@@ -335,8 +336,8 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['replays: sav
   await page.click('#complete >> text="Save replay"');
   await page.click('#complete >> text="Replay saved"');
   await page.click('#complete >> text="Levels"');
-  assert.equal(await page.locator('.level >> text="Replay"').count(), 1);
-  await page.click('.level >> text="Replay"');
+  assert.equal(await page.locator('.level >> text="Replays"').count(), 1);
+  await page.click('.level >> text="Replays"');
   assert.equal(await page.locator('#replays .level').count(), 1, 'kept once');
   await page.click('#replays .level button');
   await until(page, 'game');
@@ -393,7 +394,7 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['replays: sav
   await until(other, 'pause');
   await other.click('text=Watch from the start');
   await until(other, 'replay-over');
-  await other.click('text="Keep it"');
+  await other.click('text="Save replay"');
   assert.equal(await other.evaluate(() => JSON.parse(localStorage.getItem('kye_replays')).length), 1);
   // A level key that is no level, and the rest still starts.
   const odd = await other.evaluate(() => { const c = JSON.parse(localStorage.getItem('kye_replays'))[0].code; return btoa(atob(c.replace(/-/g, '+').replace(/_/g, '/')).replace('\x05first', '\x0bconstructor')).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_'); });
@@ -657,7 +658,7 @@ jobs.push(['cheats', 'chromium', {}, async ({ open }) => {
   await page.waitForTimeout(400);
   assert.deepEqual(await page.evaluate(() => [kye.world().lives, kye.world().state]), [3, 'playing'], 'unlimited lives');
   await finishFirst(page);
-  assert.match(await page.textContent('#complete .time'), /Not kept/);
+  assert.match(await page.textContent('#complete .time'), /not kept/);
   assert.deepEqual(await best(page), {});
   // Without the main switch nothing of it counts.
   await page.evaluate(() => { kye.store.change(() => { delete kye.store.settings.cheats; }); kye.applySettings(); });
@@ -721,61 +722,266 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['events and b
   assert.match(reports[1].details, /Version: 3\.1\.0016\nLevel: /);
 }]);
 
-for (const [w, hh, touch] of [[320, 568, true], [390, 844, true], [844, 390, true], [768, 1024, true], [1366, 768, false], [2560, 1440, false], [3840, 2160, false]]) {
-  jobs.push([`fits ${w} × ${hh}`, 'chromium', { viewport: { width: w, height: hh }, hasTouch: touch, isMobile: touch, deviceScaleFactor: touch ? 3 : 1 }, async ({ open }) => {
+// ---- Every screen, in different sizes and languages ------------------------------------------------------------------
+
+const texts = JSON.parse(fs.readFileSync(path.join(root, 'src/i18n/texts.json'), 'utf8'));
+const MARK = '¤'; // at both ends of every text of a made-up language, so that one that is not translated stands out
+const made = (forms, word) => Object.fromEntries(texts.map(({ text, plural }) => {
+  const change = t => (t.split(/(\{\w+\}|[\s:.,;()]+)/).map(p => (/^[\s:.,;()]*$|^\{/.test(p) ? p : word(p))).join('') + MARK).replace(/^/, MARK);
+  return [text, plural === undefined ? change(text) : Array(forms).fill(change(plural))];
+}));
+const MADE = {
+  // Every word is 60 % longer.
+  de: made(2, w => w + w.slice(-1).repeat(Math.ceil(w.length * 0.6))),
+  ar: made(6, w => [...w].map(c => 'ابتثجحخدذرزسشصضطظعغفقكلمنهوي'[c.codePointAt(0) % 28]).join('')),
+};
+const real = Object.fromEntries(fs.readdirSync(path.join(root, 'src/i18n')).filter(f => f !== 'texts.json').map(f => [f.slice(0, -5), JSON.parse(fs.readFileSync(path.join(root, 'src/i18n', f), 'utf8'))]));
+
+// Gives the game these languages instead of its own. Returns how a text is said in one.
+async function speak(context, languages, code) {
+  await context.route('**/assets/test-*.json', r => { const l = languages[/test-(.+)\.json/.exec(r.request().url())[1]]; return l ? r.fulfill({ json: l }) : r.fulfill({ status: 404 }); });
+  await context.addInitScript(files => {
+    let app;
+    Object.defineProperty(window, 'kye', { get: () => app, set: v => { app = v; app.languages = files; } });
+  }, Object.fromEntries(Object.keys(languages).map(c => [c, `assets/test-${c}.json`])));
+  return key => { const t = code === 'en' ? key : languages[code][key]; assert(t, key); return t; };
+}
+
+// Opens one screen after the other and calls look() with the name of each.
+async function tour(page, say, look) {
+  const named = (where, key) => page.locator(where).locator('button, a.b').filter({ hasText: new RegExp('^' + say(key).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$') }).first();
+  const press = (where, key) => named(where, key).click(), escape = () => page.keyboard.press('Escape');
+  await look('menu');
+  assert.equal(await page.locator('#menu .tiles button').count(), 5);
+  await page.click('#account-button');
+  await look('account-guest');
+  await escape();
+  await page.evaluate(() => { kye.account.user = { id: 1, name: 'Player', providers: ['google'], contact: 'me@example.com' }; kye.account.changed(); });
+  await page.click('#account-button');
+  await look('account');
+  await press('#account', 'Delete the account');
+  await look('account-delete');
+  await escape();
+  await escape();
+  await page.click('[data-go=settings]');
+  await look('settings');
+  await page.evaluate(() => { const s = document.querySelector('#settings .scroll'); s.scrollTop = s.scrollHeight / 2; });
+  await look('settings-keys');
+  await page.click('[data-action=up]');
+  await look('settings-press');
+  await page.keyboard.press('w');
+  await page.locator('#settings .inner > .row input[type=checkbox]').check();
+  await page.evaluate(() => { const s = document.querySelector('#settings .scroll'); s.scrollTop = s.scrollHeight; });
+  await look('settings-end');
+  await press('#settings', 'Report a bug');
+  await look('report');
+  await escape();
+  await escape();
+  await page.click('[data-go=help]');
+  await look('help');
+  await page.evaluate(() => { const s = document.querySelector('#help .scroll'); s.scrollTop = s.scrollHeight; });
+  await look('help-end');
+  await escape();
+  await page.click('[data-go=levels]');
+  await look('levels');
+  await page.fill('.search', 'no such level');
+  await look('levels-none');
+  await press('#levels .top', 'Open');
+  await look('open');
+  const two = await page.evaluate(() => [1, 2].map(n => ['NAME ' + n, '', '', ...kye.levelOf('first').rows].join('\n')));
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), press('.box', 'Choose a file')]);
+  await chooser.setFiles({ name: 'two.kye', mimeType: 'text/plain', buffer: Buffer.from('2\n' + two.join('\n')) });
+  await until(page, 'file');
+  await look('file');
+  await escape();
+  await escape();
+  await page.click('[data-go=play]');
+  await page.waitForTimeout(200);
+  await look('game');
+  const share = await page.evaluate(() => { const r = document.getElementById('board').getBoundingClientRect(); return Math.max(r.width / innerWidth, r.height / innerHeight); });
+  assert(share > 0.7, 'the board fills ' + share);
+  await escape();
+  await look('pause');
+  await escape();
+  await page.evaluate(() => { kye.world().diamonds = 0; });
+  await until(page, 'complete');
+  await page.waitForTimeout(900);
+  await look('complete');
+  await page.evaluate(() => { kye.playKey('first'); kye.world().fail('You ran out of lives!'); kye.world().state = 'playing'; kye.world().limit = 1; kye.world().running = true; });
+  await until(page, 'failed');
+  await page.waitForTimeout(900);
+  await look('failed');
+  await press('#failed', 'Save replay');
+  await press('#failed', 'Levels');
+  await look('levels-replay');
+  await press('#levels .top', 'Replays');
+  await look('replays');
+  await press('#replays', 'More');
+  await look('replay-more');
+  await press('.box', 'Delete');
+  await look('replay-delete');
+  await escape();
+  await page.locator('#replays .level button').first().click();
+  await page.waitForTimeout(50);
+  await look('replay');
+  await until(page, 'replay-over');
+  await look('replay-over');
+  await page.evaluate(() => { const l = kye.levelOf('first'); kye.play({ ...l, options: { time: 600, moves: 99, sight: 5 } }, 'link'); });
+  await page.waitForTimeout(300);
+  await look('game-rules');
+  await escape();
+  await press('#pause', 'Main menu');
+  await page.click('[data-go=editor]');
+  await look('editor');
+  for (const [name, id] of [['Level options', 'level-menu'], ['Save', 'save']]) { await press('#editor', name); await look(id); await escape(); }
+  await page.evaluate(() => { kye.editor.level.options = { time: 90, survive: true, lives: 1, moves: 3, sight: 4 }; kye.editor.level.rows[3] = '5  *' + ' '.repeat(25) + '5'; });
+  await press('#editor', 'Level options');
+  await look('level-menu-rules');
+  await escape();
+  await press('#editor', 'Save');
+  await press('#save', 'Keep in this browser');
+  await press('#editor', 'Save');
+  await page.locator('#save button').nth(2).click();
+  await look('save-old');
+  await escape();
+  await press('#editor', 'Open');
+  await look('editor-open');
+  await press('.box', 'My levels');
+  await look('mine');
+  await escape();
+  await page.evaluate(() => { kye.editor.level.hint = 'changed'; });
+  await press('#editor', 'New');
+  await look('unsaved');
+}
+
+// Everything is on the screen, and no word sticks out of its button or heading.
+const fits = async (page, what, folder) => {
+  if (folder && shots) await page.screenshot({ path: `${shots}/${folder}-${what}.png` });
+  const bad = await page.evaluate(() => {
+    const seen = [...document.querySelectorAll('button, canvas, h2, h3, input, select, .b, .field, .row > span, #time, #moves, #lives, #diamonds, #note.on')].filter(e => e.offsetParent !== null && !e.closest('.rain'));
+    return seen.filter(e => {
+      const r = e.getBoundingClientRect(), wide = r.left < -1 || r.right > innerWidth + 1;
+      return r.width && (wide || (!e.closest('.scroll, #items, .box') && (r.top < -1 || r.bottom > innerHeight + 1)) || (/^(BUTTON|H2|H3|A|LABEL|SPAN)$/.test(e.tagName) && !e.matches('.level > button, #menu-button') && !e.matches('#editor h2') && e.scrollWidth > e.clientWidth + 1));
+    }).map(e => `${e.tagName} ${e.id || e.className}: ${e.textContent}`);
+  });
+  assert.deepEqual(bad, [], what);
+  assert(await page.evaluate(() => [...document.querySelectorAll('.scroll, .box')].every(e => e.scrollWidth <= e.clientWidth + 1)), what + ': wider than the screen');
+};
+
+// Text and labels without the mark, apart from what is the same in every language: names, hints and keys, the
+// details of a report, the attribution, addresses and what stands alone as a number.
+const foreign = page => page.evaluate(mark => {
+  const out = [], same = '[dir=auto]:not(h3):not(p):not(input), [lang="en"], #language option, .word, #level-name, #level-hint, [data-action], noscript';
+  const odd = t => /\p{L}/u.test(t) && !t.includes(mark) && !/^(Kye|Google|Discord|https:\/\/\S+|K64_…_K64|NAME \d|FIRST|Just for practice|The first level was for practice\.)$/.test(t);
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n; (n = walk.nextNode());) if (n.parentElement.offsetParent !== null && !n.parentElement.closest(same) && odd(n.data)) out.push(n.data);
+  for (const e of document.querySelectorAll('[aria-label], [placeholder], [title]')) for (const a of ['aria-label', 'placeholder', 'title']) if (e.hasAttribute(a) && odd(e.getAttribute(a))) out.push(`${a}: ${e.getAttribute(a)}`);
+  return out;
+}, MARK);
+
+for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['another language in the middle of a game', engine, { locale: 'de-AT', serviceWorkers: 'block' }, async ({ open, context }) => {
+  await speak(context, MADE, 'de');
+  const de = key => MADE.de[key], ar = key => MADE.ar[key];
+  const page = await open(), html = () => page.evaluate(() => [document.documentElement.lang, document.documentElement.dir, document.documentElement.className]);
+  assert.deepEqual(await html(), ['de', 'ltr', ''], 'the one of the browser');
+  assert.equal(await page.textContent('[data-go=levels]'), de('Levels'));
+  await play(page, board('K', '', '*'));
+  await page.keyboard.down('ArrowRight');
+  await page.waitForFunction(() => kye.world().kye.x === 2);
+  await page.keyboard.up('ArrowRight');
+  await page.keyboard.press('Escape');
+  const before = await page.evaluate(() => [kye.world().elapsed, kye.world().kye.x]);
+  await page.locator('#pause button', { hasText: de('Settings') }).click();
+  const choose = async (code, text) => {
+    await page.focus('#language');
+    await page.selectOption('#language', code);
+    await page.waitForFunction(t => document.querySelector('#settings h2').textContent === t, text);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'language', 'stays chosen');
+  };
+  assert.equal(await page.inputValue('#language'), '');
+  await choose('ar', ar('Settings'));
+  assert.deepEqual(await html(), ['ar', 'rtl', '']);
+  assert.equal(await page.inputValue('#language'), 'ar');
+  assert.equal(await page.locator('.screen').count(), 3, 'nothing is there twice');
+  await page.keyboard.press('Escape');
+  await until(page, 'pause');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), ar('Settings'), 'back on the button it was opened with');
+  assert.deepEqual(await page.evaluate(() => [kye.world().elapsed, kye.world().kye.x]), before, 'the game stands where it was');
+  assert.equal(await page.getAttribute('#lives', 'aria-label'), MADE.ar['{n} life'][3].replace('{n}', '3'));
+  await page.keyboard.press('Escape');
+  await until(page, 'game');
+  // The board and the arrows keep their directions.
+  await page.keyboard.down('ArrowRight');
+  await page.waitForFunction(x => kye.world().kye.x > x, before[1]);
+  await page.keyboard.up('ArrowRight');
+  await page.waitForTimeout(100);
+  const x = await page.evaluate(() => kye.world().kye.x);
+  const b = await page.locator('#board').boundingBox();
+  await page.mouse.click(b.x + 20.5 * b.width / 30, b.y + (19.5 - await page.evaluate(() => kye.world().kye.y)) * b.height / 20);
+  await page.waitForFunction(x => kye.world().kye.x === x + 1, x);
+  const [up, left, right] = await page.evaluate(() => { const p = document.getElementById('pad'); p.hidden = false; const x = [1, 3, 4].map(n => p.querySelector(`i:nth-child(${n})`).getBoundingClientRect().left); p.hidden = true; return x; });
+  assert(left < up && up < right, 'the buttons on the screen');
+  await page.close();
+  const again = await open();
+  assert.deepEqual(await again.evaluate(() => [document.documentElement.lang, kye.store.settings.language, kye.store.settings.draft]), ['ar', 'ar', undefined]);
+  // The editor: its board is not turned round, and its first level speaks the language.
+  await again.click('[data-go=editor]');
+  assert.equal(await again.textContent('#editor h2'), ar('MYLEVEL'));
+  const e = await again.locator('#editor .area canvas').boundingBox();
+  await again.mouse.click(e.x + 2.5 * e.width / 30, e.y + 3.5 * e.height / 20);
+  assert.equal(await again.evaluate(() => kye.editor.level.rows[3][2]), 'K');
+  await again.locator('#editor .top button').first().click();
+  await again.click('[data-go=settings]');
+  // One that can't be had changes nothing.
+  await again.evaluate(() => { kye.languages.fr = 'assets/test-fr.json'; kye.setLanguage('fr'); });
+  await again.waitForFunction(() => document.getElementById('note').textContent);
+  assert.equal(await again.textContent('#note'), ar('The language could not be loaded. Check the connection and try again.'));
+  assert.deepEqual(await again.evaluate(() => [document.documentElement.lang, kye.store.settings.language, document.getElementById('language').value]), ['ar', 'ar', 'ar']);
+  await again.selectOption('#language', '');
+  await again.waitForFunction(() => document.documentElement.lang === 'de' && !kye.store.settings.language);
+  assert.equal(await again.evaluate(() => kye.editor.level.name), ar('MYLEVEL'), 'a level that was changed keeps its texts');
+  await again.selectOption('#language', 'en');
+  await again.waitForFunction(() => document.querySelector('#settings h2').textContent === 'Settings');
+}]);
+
+if (Object.keys(real).length) jobs.push(['every language without a network, and one loaded', 'chromium', { locale: 'en' }, async ({ open, context, site }) => {
+  const page = await open();
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  const files = await page.evaluate(() => kye.languages);
+  assert.deepEqual(Object.keys(files).sort(), Object.keys(real).sort());
+  assert.deepEqual(await page.evaluate(() => performance.getEntriesByType('resource').map(r => r.name).filter(n => n.endsWith('.json'))), [], 'none for English');
+  await context.setOffline(true);
+  site.close();
+  await page.close();
+  const away = await open();
+  for (const code of Object.keys(real)) {
+    await away.evaluate(c => kye.setLanguage(c), code);
+    assert.equal(await away.textContent('[data-go=levels]'), real[code].Levels, code);
+  }
+  await away.reload();
+  await away.waitForFunction(l => document.documentElement.lang === l, Object.keys(real).at(-1));
+  assert.equal(await away.evaluate(() => performance.getEntriesByType('resource').filter(r => r.name.endsWith('.json')).length), 1);
+}]);
+
+const account = context => context.route('**/api/session.php', r => r.fulfill({ json: { user: null, providers: ['google', 'discord'], csrf: null, events: '/log.php', replays: true } }));
+const sizes = [[320, 568, true], [390, 844, true], [844, 390, true], [768, 1024, true], [1366, 768, false], [2560, 1440, false], [3840, 2160, false]].map(s => ['en', {}, ...s]);
+const others = [['de', MADE], ['ar', MADE], ...Object.keys(real).map(code => [code, real])].flatMap(([code, from]) => [[code, from, 360, 640, true], [code, from, 740, 360, true], ...(from === MADE ? [[code, from, 1366, 768, false]] : [])]);
+for (const [code, from, w, hh, touch] of [...sizes, ...others]) {
+  const name = from === MADE ? 'made-up ' + code : code;
+  jobs.push([`fits ${w} × ${hh}, ${name}`, 'chromium', { locale: 'en', viewport: { width: w, height: hh }, hasTouch: touch, isMobile: touch, deviceScaleFactor: touch ? 3 : 1, serviceWorkers: 'block' }, async ({ open, context }) => {
+    await account(context);
+    await context.route('**/log.php', r => r.fulfill({ body: 'ok' }));
+    const say = await speak(context, from, code);
+    await context.addInitScript(code => { if (!localStorage.getItem('kye')) localStorage.setItem('kye', JSON.stringify({ settings: { language: code } })); }, code);
     const page = await open();
-    const fits = async what => {
-      const bad = await page.evaluate(() => [...document.querySelectorAll('button, canvas, h2, input, select')].filter(e => {
-        if (e.offsetParent === null || e.closest('.scroll, #items, .rain')) return false;
-        const r = e.getBoundingClientRect();
-        return r.width && (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1);
-      }).map(e => e.id || e.textContent || e.tagName));
-      assert.deepEqual(bad, [], what);
-      assert(await page.evaluate(() => [...document.querySelectorAll('.scroll')].every(e => e.scrollWidth <= e.clientWidth + 1)), what + ': wider than the screen');
-      if (shots) await page.screenshot({ path: `${shots}/${w}-${what}.png` });
-    };
-    await fits('menu');
-    assert.equal(await page.locator('#menu .tiles button').count(), 5);
-    await page.click('[data-go=settings]');
-    await page.click('text=Report a bug');
-    await fits('report');
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('Escape');
-    for (const s of ['levels', 'settings', 'help', 'editor']) { await page.click(`[data-go=${s}]`); await fits(s); await page.locator('.screen.full .top button').first().click(); }
-    await page.click('[data-go=play]');
-    await page.waitForTimeout(200);
-    await fits('game');
-    const share = await page.evaluate(() => { const r = document.getElementById('board').getBoundingClientRect(); return Math.max(r.width / innerWidth, r.height / innerHeight); });
-    assert(share > 0.7, 'the board fills ' + share);
-    await page.keyboard.press('Escape');
-    await fits('pause');
-    await page.keyboard.press('Escape');
-    await page.evaluate(() => { kye.world().diamonds = 0; });
-    await until(page, 'complete');
-    await page.waitForTimeout(900);
-    await fits('complete');
-    await page.evaluate(() => { kye.playKey('first'); kye.world().fail('You ran out of lives!'); kye.world().state = 'playing'; kye.world().limit = 1; kye.world().running = true; });
-    await until(page, 'failed');
-    await page.waitForTimeout(900);
-    await fits('failed');
-    await page.click('#failed >> text="Save replay"');
-    await page.click('#failed >> text="Levels"');
-    await fits('levels-replay');
-    await page.click('#levels >> text="Replays"');
-    await fits('replays');
-    await page.locator('#replays >> text="More"').click();
-    await fits('replay-more');
-    await page.keyboard.press('Escape');
-    await page.locator('#replays .level button').first().click();
-    await until(page, 'replay-over');
-    await fits('replay-over');
-    await page.evaluate(() => { const l = kye.levelOf('first'); kye.play({ ...l, options: { time: 600, moves: 99, sight: 5 } }, 'link'); });
-    await page.waitForTimeout(300);
-    await fits('game-rules');
-    await page.keyboard.press('Escape');
-    await page.click('text=Main menu');
-    await page.click('[data-go=editor]');
-    for (const [name, id] of [['Level options', 'level-menu'], ['Save', 'save']]) { await page.click(`#editor button:text-is("${name}")`); await fits(id); await page.keyboard.press('Escape'); }
+    await page.waitForFunction(() => kye.account.reached);
+    assert.deepEqual(await page.evaluate(() => [document.documentElement.lang, document.documentElement.dir]), [code, code === 'ar' ? 'rtl' : 'ltr']);
+    const faults = [];
+    await tour(page, say, async what => {
+      try { await fits(page, what, `${from === MADE ? 'made-' : ''}${code}-${w}`); } catch (e) { faults.push(e.message); }
+      if (from === MADE) for (const t of await foreign(page)) faults.push(`${what}: not translated: ${t}`);
+    });
+    assert.deepEqual([...new Set(faults)], []);
   }]);
 }
 

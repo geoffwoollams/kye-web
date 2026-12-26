@@ -1,4 +1,5 @@
 // Screens and the ways to move through them: mouse, touch, keyboard and controller.
+import { t, rtl } from './i18n.js';
 
 export function h(tag, props, ...children) {
   const e = document.createElement(tag);
@@ -33,12 +34,14 @@ function visible() {
   for (const s of holder().children) s.hidden = !top || (s !== top.element && !(top.over && s === stack[stack.length - 2]?.element));
 }
 
-// element: a section.screen; back: what Escape does; over: the screen below stays visible.
-export function open(element, { back = close, over = false, first } = {}) {
+// element: a section.screen; back: what Escape does; over: the screen below stays visible; make: makes it again when the
+// language changes.
+export function open(element, { back = close, over = false, first, make } = {}) {
   if (element !== menu()) holder().append(element);
   const from = document.activeElement;
-  stack.push({ element, back, over, from });
+  stack.push({ element, back, over, from, make });
   visible();
+  fit(element);
   const target = first || element.querySelector('[data-first]') || element.querySelector('button:not(:disabled)');
   if (target) target.focus({ preventScroll: true });
 }
@@ -59,11 +62,45 @@ export function closeAll() {
   visible();
 }
 
+// Writes the open screens in the language that is used now. What was chosen and how far it was scrolled stays.
+export function remake() {
+  const controls = e => [...e.querySelectorAll('button, input, select, textarea, a[href]')];
+  let focus = document.activeElement;
+  stack.forEach((s, n) => {
+    if (s.element === menu()) fit(s.element);
+    if (!s.make) return;
+    const old = s.element, page = old.querySelector('.scroll'), at = page && page.scrollTop, before = controls(old);
+    s.element = s.make();
+    const after = controls(s.element), same = e => (before.includes(e) ? after[before.indexOf(e)] : e), above = stack[n + 1];
+    focus = same(focus);
+    if (above) above.from = same(above.from);
+    old.replaceWith(s.element);
+    visible();
+    fit(s.element);
+    if (page) s.element.querySelector('.scroll').scrollTop = at;
+  });
+  if (focus && focus.isConnected) focus.focus({ preventScroll: true });
+}
+
+// Makes the letters smaller where a word is wider than its button or heading.
+export function fit(root) {
+  for (const e of root.querySelectorAll('.tiles button, .stack .b, .tools .b, .rules .field, .box h3, section:not(#editor) > .top h2, section:not(#editor) > .top > span, .center > h2, .result h2')) {
+    e.style.fontSize = e.style.overflowWrap = '';
+    if (!e.clientWidth) continue;
+    let size = parseFloat(getComputedStyle(e).fontSize);
+    while (e.scrollWidth > e.clientWidth && size > 11) e.style.fontSize = (size -= 1) + 'px';
+    if (e.scrollWidth > e.clientWidth) e.style.overflowWrap = 'anywhere';
+  }
+}
+const fitAll = () => { for (const s of stack) fit(s.element); };
+addEventListener('resize', fitAll);
+export function fitAgain() { fitAll(); if (document.fonts) document.fonts.ready.then(fitAll); }
+
 export const back = () => { const top = current(); if (top) top.back(); };
 
 export function screen(id, title, { full = true, right = [], onback } = {}, ...content) {
   return h('section', { id, class: 'screen' + (full ? ' full' : ''), role: 'dialog', 'aria-label': title },
-    h('div', { class: 'top' }, button('Back', 'grey', onback || (() => back())), h('h2', {}, title), right), ...content);
+    h('div', { class: 'top' }, button(t('Back'), 'grey', onback || (() => back())), h('h2', { dir: 'auto' }, title), right), ...content);
 }
 
 let noteTimer = 0;
@@ -78,7 +115,7 @@ export function note(text) {
 export function ask(title, text, choices) {
   return new Promise(resolve => {
     const done = v => { close(); resolve(v); };
-    const box = h('div', { class: 'box' }, h('h3', {}, title), h('p', {}, text),
+    const box = h('div', { class: 'box' }, h('h3', {}, title), h('p', { dir: 'auto' }, text),
       h('div', { class: 'buttons' }, choices.map(([label, look, value], n) => button(label, look, () => done(value), { 'data-first': n === 0 }))));
     open(h('section', { class: 'screen center', role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, box), { back: () => done(null), over: true });
   });
@@ -93,7 +130,7 @@ export function steer(way) {
   if (way === 'ok') { if (active && top.element.contains(active)) active.click(); return; }
   if (!['up', 'down', 'left', 'right'].includes(way)) return;
   if (active && active.type === 'range' && (way === 'left' || way === 'right')) {
-    active.value = +active.value + (way === 'left' ? -1 : 1) * (+active.step || 1);
+    active.value = +active.value + ((way === 'left') !== rtl() ? -1 : 1) * (+active.step || 1);
     active.dispatchEvent(new Event('input', { bubbles: true }));
     return;
   }
@@ -179,8 +216,8 @@ export async function copy(text, said) {
     await navigator.clipboard.writeText(text);
     note(said);
   } catch (e) {
-    const field = h('input', { value: text, readOnly: true, 'data-first': true, 'aria-label': 'Text to copy' });
-    const box = h('div', { class: 'box' }, h('label', { class: 'field' }, 'Copy this text:', field), button('Done', 'green', close));
+    const field = h('input', { value: text, readOnly: true, dir: 'ltr', 'data-first': true, 'aria-label': t('Text to copy') });
+    const box = h('div', { class: 'box' }, h('label', { class: 'field' }, t('Copy this text:'), field), button(t('Done'), 'green', close));
     open(h('section', { class: 'screen center' }, box), { over: true });
     field.select();
   }

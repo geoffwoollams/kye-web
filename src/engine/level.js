@@ -39,16 +39,6 @@ export const withOptions = options => (options ? { options } : {});
 
 export const levelText = l => [l.name, l.hint, l.message, ...l.rows, ...(l.options ? [JSON.stringify(l.options)] : [])].join('\n') + '\n';
 
-// The options in words, one for each.
-export function optionTexts(o) {
-  const out = [];
-  if (o && o.time) out.push(`${o.survive ? 'survive for' : 'time limit'} ${Math.floor(o.time / 60)}:${String(o.time % 60).padStart(2, '0')}`);
-  if (o && o.moves) out.push(o.moves === 1 ? '1 move' : o.moves + ' moves');
-  if (o && o.lives !== undefined) out.push(o.lives ? '1 life' : 'unlimited lives');
-  if (o && o.sight) out.push('darkness');
-  return out;
-}
-
 // Whether it can be completed at all.
 export const canBeWon = l => countDiamonds(l) > 0 || !!(l.options && l.options.survive);
 

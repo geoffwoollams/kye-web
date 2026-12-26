@@ -1,11 +1,11 @@
 import { World, STEPS_PER_SECOND } from './engine/world.js';
 import { Keys } from './engine/keys.js';
-import { WIDTH, HEIGHT, parseLevel, canBeWon, optionTexts } from './engine/level.js';
+import { WIDTH, HEIGHT, parseLevel, canBeWon } from './engine/level.js';
 import { View, drawIcon } from './view/view.js';
 import { Clock, STEP } from './clock.js';
 import { Input } from './input.js';
 import * as sound from './sound.js';
-import { Store, readUnitySave } from './store.js';
+import { Store, readUnitySave, chosenLanguage } from './store.js';
 import { Account, machine } from './account.js';
 import * as ui from './ui.js';
 import { h, button, fill } from './ui.js';
@@ -14,10 +14,13 @@ import * as replays from './replay.js';
 import { showResult } from './result.js';
 import { showLevels, showSettings, showHelp, showAccount, saveReplay } from './screens.js';
 import { Editor } from './editor.js';
+import * as i18n from './i18n.js';
+import { t, tn } from './i18n.js';
+import { optionTexts } from './names.js';
 
 const $ = id => document.getElementById(id);
 const touch = matchMedia('(pointer: coarse)');
-const app = { store: null, account: null, levels: {}, keys: [] };
+const app = { store: null, account: null, levels: {}, keys: [], languages: FILES.languages };
 window.kye = app;
 
 const canvas = $('board'), clock = new Clock(), keys = new Keys(), input = new Input();
@@ -40,8 +43,9 @@ async function begin() {
   ui.attachKeys();
   ui.attachPointer();
   ui.open($('menu'), { back: () => {} });
-  let ready = prepare(), broken = false;
-  const trouble = () => { broken = true; ui.note('The game could not be loaded. Check the connection and try again.'); };
+  const words = firstLanguage(), ready = prepare(words);
+  let broken = false;
+  const trouble = async () => { broken = true; await words; ui.note(t('The game could not be loaded. Check the connection and try again.')); };
   $('menu').addEventListener('click', e => {
     const go = e.target.closest('[data-go]');
     if (!go) return;
@@ -57,7 +61,33 @@ async function begin() {
   return signedIn();
 }
 
-async function prepare() {
+// The language is known before anything is written. English stands in for one that can't be had.
+async function firstLanguage() {
+  try { await i18n.load(i18n.pick(chosenLanguage(), navigator.languages, app.languages), app.languages); } catch (e) { /* no connection */ }
+  i18n.label(document);
+  document.documentElement.classList.remove('wait');
+  ui.fitAgain();
+}
+
+// Everything on the page is made again in the new language, and a game that is paused stays as it is.
+app.setLanguage = async chosen => {
+  const { store } = app, untouched = app.editor.untouched();
+  let done = false;
+  try {
+    done = await i18n.load(i18n.pick(chosen, navigator.languages, app.languages), app.languages);
+  } catch (e) {
+    ui.note(t('The language could not be loaded. Check the connection and try again.'));
+    ui.remake();
+  }
+  if (!done) return;
+  if (untouched) app.editor.forget();
+  store.change(() => { if (chosen) store.settings.language = chosen; else delete store.settings.language; });
+  i18n.label(document);
+  labels();
+  ui.remake();
+};
+
+async function prepare(words) {
   const [sheet, text] = await Promise.all([
     image(FILES.sprites),
     fetch(FILES.levels).then(r => { if (!r.ok) throw new Error('levels'); return r.text(); }),
@@ -67,6 +97,7 @@ async function prepare() {
     app.levels[key] = part.slice(end + 1);
     app.keys.push(key);
   }
+  await words;
   app.sheet = sheet;
   app.store = new Store(app.keys);
   app.account = new Account(app.store);
@@ -87,7 +118,7 @@ async function importOld() {
   if (old === undefined) return;
   store.change(() => {
     if (old) {
-      if (store.merge(old.best)) ui.note('Your progress was taken over.');
+      if (store.merge(old.best)) ui.note(t('Your progress from the earlier version of the game was copied.'));
       if (!store.last && store.known.has(old.last)) store.last = { key: old.last, at: 0 };
       if (old.pid) store.pid = old.pid;
     }
@@ -101,11 +132,11 @@ function openLink() {
   history.replaceState(null, '', location.pathname);
   if (m[1] === 'replay') {
     const replay = replays.fromCode(m[2]);
-    return replay ? watch(replay) : ui.note('This link does not hold a replay.');
+    return replay ? watch(replay) : ui.note(t('This link does not hold a replay.'));
   }
   const level = fromLink(m[2]);
   if (level) play(level, 'link');
-  else ui.note('This link does not hold a level.');
+  else ui.note(t('This link does not hold a level.'));
 }
 
 function signedIn() {
@@ -113,16 +144,20 @@ function signedIn() {
   if (!m) return;
   history.replaceState(null, '', location.pathname);
   ui.note({
-    ok: app.account.user ? 'Signed in. Your progress is saved to your account.' : 'Signed in.',
-    cancelled: 'Sign-in was cancelled.',
-    taken: 'That account already belongs to another player here.',
-  }[m[1]] || 'Sign-in did not work. Please try again.');
+    ok: app.account.user ? t('Signed in. Your progress is saved to your account.') : t('Signed in.'),
+    cancelled: t('Sign-in was cancelled.'),
+    taken: t('That account already belongs to another player here.'),
+  }[m[1]] || t('Sign-in did not work. Please try again.'));
+}
+
+function accountLabel() {
+  const { account } = app, b = $('account-button');
+  b.hidden = !account.reached || !(account.user || account.providers.length);
+  b.textContent = account.user ? account.called : t('Sign in to save your progress');
 }
 
 function accountChanged() {
-  const { account } = app, b = $('account-button');
-  b.hidden = !account.reached || !(account.user || account.providers.length);
-  b.textContent = account.user ? account.user.name : 'Sign in to save your progress';
+  accountLabel();
   // Another device may have been further.
   if (!played && !game.from && app.store.highest !== game.key) load(app.store.highest);
   if (app.onAccount) app.onAccount();
@@ -146,12 +181,18 @@ function start(next) {
   view.start();
   input.release();
   clock.reset();
-  $('level-name').textContent = game.level.name;
-  $('level-hint').textContent = game.replay ? replayText(game.replay) : game.level.hint;
-  $('board').setAttribute('aria-label', 'Level ' + game.level.name);
-  bar(true);
+  labels();
   settle = 0;
   wake();
+}
+
+// What the bar says about the level.
+function labels() {
+  $('level-name').textContent = game.level.name;
+  $('level-hint').textContent = game.replay ? replayText(game.replay) : game.level.hint;
+  $('board').setAttribute('aria-label', t('Level {name}', { name: game.level.name }));
+  accountLabel();
+  bar(true);
 }
 
 function cheat() {
@@ -180,20 +221,24 @@ function play(level, from) {
   ui.closeAll();
   start({ key: null, level, from });
   resume();
-  if (!canBeWon(level)) ui.note('This level has no diamonds. It can be played, but not completed.');
-  else if (level.options) ui.note('In this level: ' + optionTexts(level.options).join(', ') + '.');
+  if (!canBeWon(level)) ui.note(t('This level has no diamonds. It can be played, but not completed.'));
+  else if (level.options) ui.note(t('In this level: {rules}.', { rules: i18n.list(optionTexts(level.options)) }));
 }
 
 // ---- Replays ------------------------------------------------------------------------------------------------------
 
-const replayText = r => `Replay: ${r.won ? 'completed in' : 'lost after'} ${ui.time(replays.milliseconds(r.steps))}${r.cheated ? ', with cheats' : ''}`;
+function replayText(r) {
+  const time = ui.time(replays.milliseconds(r.steps));
+  if (r.cheated) return r.won ? t('Replay: completed in {time}, with cheats', { time }) : t('Replay: lost after {time}, with cheats', { time });
+  return r.won ? t('Replay: completed in {time}', { time }) : t('Replay: lost after {time}', { time });
+}
 
 function watch(replay) {
   ui.closeAll();
   start({ key: null, level: replay.level, from: 'replay', replay });
   resume();
   const own = app.keys.includes(replay.key) && app.levels[replay.key];
-  if (replay.key && (!own || toLink(clean(parseLevel(own))) !== toLink(replay.level))) ui.note('This is not the level as it is in the game.');
+  if (replay.key && (!own || toLink(clean(parseLevel(own))) !== toLink(replay.level))) ui.note(t('This is not the level as it is in the game.'));
 }
 
 function setSpeed(n) {
@@ -204,16 +249,20 @@ function setSpeed(n) {
 function replayOver() {
   stop();
   const { replay } = game, same = (world.state === 'complete') === replay.won && world.state !== 'playing' && world.elapsed === replay.steps;
-  ui.open(h('section', { id: 'replay-over', class: 'screen center', role: 'dialog', 'aria-label': 'End of the replay' }, h('div', { class: 'box' },
-    h('h3', {}, 'End of the replay'), h('p', {}, replay.level.name), h('p', { class: 'soft' }, replayText(replay)),
-    !same && h('p', { class: 'soft' }, 'It went differently from when it was played. It may come from another version of the game.'),
+  ui.open(h('section', { id: 'replay-over', class: 'screen center', role: 'dialog', 'aria-label': t('End of the replay') }, h('div', { class: 'box' },
+    h('h3', {}, t('End of the replay')), h('p', { dir: 'auto' }, replay.level.name), h('p', { class: 'soft' }, replayText(replay)),
+    !same && h('p', { class: 'soft' }, t('It went differently from when it was played. It may come from another version of the game.')),
     h('div', { class: 'stack' },
-      button('Watch again', 'green', restart, { 'data-first': true }),
-      h('div', { class: 'pair' }, button('Keep it', 'yellow', () => ui.note(replays.keep(replay) ? 'Kept under Levels, Replays.' : NO_ROOM)), button('Save as a file', 'blue', () => saveReplay(replay))),
-      h('div', { class: 'pair' }, button('Levels', 'blue', () => showLevels(app)), button('Main menu', 'grey', toMenu))))), { back: () => {} });
+      button(t('Watch again'), 'green', restart, { 'data-first': true }),
+      h('div', { class: 'pair' }, button(t('Save replay'), 'yellow', () => keepReplay(replay)), button(t('Save as a file'), 'blue', () => saveReplay(replay))),
+      h('div', { class: 'pair' }, button(t('Levels'), 'blue', () => showLevels(app)), button(t('Main menu'), 'grey', toMenu))))), { back: () => {} });
 }
 
-const NO_ROOM = 'There is no room for another replay. Delete some under Levels, Replays.';
+function keepReplay(replay) {
+  const kept = replays.keep(replay);
+  ui.note(kept ? t('Saved. It is under Levels, Replays.') : t('There is no room for another replay. Delete some under Levels, Replays.'));
+  return kept;
+}
 
 function restart() {
   tell('level_restarted', game.level.name);
@@ -231,8 +280,8 @@ function go(step) {
   if (game.from === 'editor') { app.editor.back(); return; }
   if (!game.key) return;
   const key = neighbour(step);
-  if (!key) return ui.note(step > 0 ? 'This is the last level.' : 'This is the first level.');
-  if (!app.store.unlocked(key)) return ui.note('Finish this level to open the next one.');
+  if (!key) return ui.note(step > 0 ? t('This is the last level.') : t('This is the first level.'));
+  if (!app.store.unlocked(key)) return ui.note(t('Finish this level to open the next one.'));
   playKey(key);
 }
 
@@ -262,13 +311,13 @@ function bar(force) {
     const all = world.allLives;
     fill($('lives'), ...Array.from({ length: all === Infinity ? 1 : all }, () => h('i', {})), ...(all === Infinity ? [h('b', {}, '∞')] : []));
     $('time').classList.toggle('up', !world.limit);
-    $('time').setAttribute('aria-label', world.limit ? 'Time left' : 'Time');
+    $('time').setAttribute('aria-label', world.limit ? t('Time left') : t('Time'));
     $('moves').hidden = !world.maxMoves;
   }
   if (force || shown.lives !== world.lives) {
     shown.lives = world.lives;
     [...$('lives').querySelectorAll('i')].forEach((e, n) => e.classList.toggle('lost', n >= world.lives));
-    $('lives').setAttribute('aria-label', world.lives === Infinity ? 'Unlimited lives' : world.lives + (world.lives === 1 ? ' life' : ' lives'));
+    $('lives').setAttribute('aria-label', world.lives === Infinity ? t('Unlimited lives') : tn(world.lives, '{n} life', '{n} lives'));
   }
   // What is left of a limit, or else how long it has been.
   const seconds = world.limit ? world.left : Math.floor(world.elapsed / STEPS_PER_SECOND);
@@ -280,7 +329,7 @@ function bar(force) {
   if (world.maxMoves && (force || shown.moves !== world.moves)) {
     shown.moves = world.moves;
     const left = Math.max(0, world.maxMoves - world.moves);
-    $('moves').textContent = left + (left === 1 ? ' move' : ' moves');
+    $('moves').textContent = tn(left, '{n} move', '{n} moves');
     $('moves').classList.toggle('low', left <= 5);
   }
 }
@@ -301,17 +350,20 @@ function resume() {
 function pause() {
   if (!running) return;
   stop();
-  const s = h('section', { id: 'pause', class: 'screen center', role: 'dialog', 'aria-label': 'Paused' },
-    h('h2', {}, game.level.name || 'Paused'), h('p', {}, game.level.hint),
+  ui.open(pauseScreen(), { back: resume, make: pauseScreen });
+}
+
+function pauseScreen() {
+  return h('section', { id: 'pause', class: 'screen center', role: 'dialog', 'aria-label': t('Paused') },
+    h('h2', { dir: 'auto' }, game.level.name || t('Paused')), h('p', { dir: 'auto' }, game.level.hint),
     h('div', { class: 'stack' },
-      button('Resume', 'green', resume, { 'data-first': true }),
-      button(player ? 'Watch from the start' : 'Restart', 'orange', restart),
-      game.key && h('div', { class: 'pair' }, button('Previous', 'blue', () => go(-1), { disabled: !neighbour(-1) }), button('Next', 'blue', () => go(1), { disabled: !neighbour(1) || !app.store.unlocked(neighbour(1)) })),
-      game.key && button('Random', 'purple', ACTIONS.random),
-      game.from === 'editor' ? button('Back to the editor', 'yellow', () => app.editor.back()) : button('Levels', 'blue', () => showLevels(app)),
-      button('Settings', 'pink', () => showSettings(app)),
-      button('Main menu', 'grey', toMenu)));
-  ui.open(s, { back: resume });
+      button(t('Resume'), 'green', resume, { 'data-first': true }),
+      button(player ? t('Watch from the start') : t('Restart'), 'orange', restart),
+      game.key && h('div', { class: 'pair' }, button(t('Previous'), 'blue', () => go(-1), { disabled: !neighbour(-1) }), button(t('Next'), 'blue', () => go(1), { disabled: !neighbour(1) || !app.store.unlocked(neighbour(1)) })),
+      game.key && button(t('Random'), 'purple', ACTIONS.random),
+      game.from === 'editor' ? button(t('Back to the editor'), 'yellow', () => app.editor.back()) : button(t('Levels'), 'blue', () => showLevels(app)),
+      button(t('Settings'), 'pink', () => showSettings(app)),
+      button(t('Main menu'), 'grey', toMenu)));
 }
 
 function stop() {
@@ -331,38 +383,34 @@ function ended() {
   if (player) return replayOver();
   stop();
   const won = world.state === 'complete', replay = recorder.done(world, game.key), next = won && neighbour(1), name = game.level.name;
-  let line = won ? game.level.message || world.reason : world.reason, time = '', note = '', record = false, more = { reason: world.reason };
+  let line = won ? game.level.message || i18n.say(world.reason) : i18n.say(world.reason), time = '', note = '', record = false, more = { reason: world.reason };
   if (won) {
     sound.play('complete');
     const ms = Math.max(1, Math.round(world.elapsed * STEP * 1000));
     more = { time: ms };
     time = ui.time(ms);
-    if (world.cheated) note = 'Not kept because of the cheats';
+    if (world.cheated) note = t('Time not kept, because cheats were used');
     else if (game.key) {
       const before = app.store.best[game.key], better = app.store.finish(game.key, ms);
       app.account.later();
       record = better && !!before;
       if (better && replay) app.account.sendReplay(replays.toCode(replay));
-      if (!better) note = `Best ${ui.time(before)}`;
+      if (!better) note = t('Best time: {time}', { time: ui.time(before) });
     }
   }
   tell(won ? 'level_complete' : 'level_failed', name, more);
-  const editor = game.from === 'editor', menu = button('Main menu', 'grey', toMenu);
-  const save = replay && button('Save replay', 'yellow', () => {
-    if (!replays.keep(replay)) return ui.note(NO_ROOM);
-    save.textContent = 'Replay saved';
-    ui.note('Saved. It is under Levels, Replays.');
-  });
+  const editor = game.from === 'editor', menu = button(t('Main menu'), 'grey', toMenu);
+  const save = replay && button(t('Save replay'), 'yellow', () => { if (keepReplay(replay)) save.textContent = t('Replay saved'); });
   const s = showResult({
-    won, line, time, note, record, sheet: app.sheet, calm: view.calm,
+    won, reason: world.reason, line, time, note, record, sheet: app.sheet, calm: view.calm,
     last: won && game.key && !next,
     progress: won && game.key && [Object.keys(app.store.best).length, app.keys.length],
   }, h('div', { class: 'stack' },
-    editor && button('Back to the editor', 'yellow', () => app.editor.back(), { 'data-first': true }),
-    next && button('Next level', 'green', () => playKey(next), { 'data-first': true }),
+    editor && button(t('Back to the editor'), 'yellow', () => app.editor.back(), { 'data-first': true }),
+    next && button(t('Next level'), 'green', () => playKey(next), { 'data-first': true }),
     h('div', { class: 'pair' },
-      button(won ? 'Play again' : 'Try again', won ? 'orange' : 'green', restart, { 'data-first': !next && !editor }),
-      editor ? menu : button('Levels', 'blue', () => showLevels(app))),
+      button(won ? t('Play again') : t('Try again'), won ? 'orange' : 'green', restart, { 'data-first': !next && !editor }),
+      editor ? menu : button(t('Levels'), 'blue', () => showLevels(app))),
     editor || !save ? save || !editor && menu : h('div', { class: 'pair' }, save, menu)));
   // Only its buttons leave it: a key meant for the game must not skip it.
   ui.open(s, { back: () => {} });

@@ -11,6 +11,9 @@ const cookie = () => { try { return (document.cookie.match(/(?:^|; )kye_p=([^;]*
 const random = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), v => (v + 256).toString(16).slice(1)).join('');
 const folder = () => location.pathname.replace(/[^/]*$/, '');
 
+// Asked for before anything else is there.
+export const chosenLanguage = () => { const s = read(); return (s && s.settings && typeof s.settings.language === 'string' && s.settings.language) || ''; };
+
 export class Store {
   constructor(keys) {
     this.keys = keys;

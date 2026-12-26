@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="wait">
 <head>
 <meta charset="utf-8">
 <title>Kye</title>
@@ -15,25 +15,25 @@
 <body>
 <div id="game">
   <header id="bar">
-    <button id="menu-button" type="button" aria-label="Menu"><i></i><i></i><i></i></button>
-    <div id="title"><h1 id="level-name"></h1><p id="level-hint"></p></div>
-    <div id="time" role="timer" aria-label="Time"></div>
-    <div id="moves" aria-label="Moves left" hidden></div>
-    <button id="speed" type="button" aria-label="Speed of the replay" hidden></button>
-    <div id="diamonds" aria-label="Diamonds left"><canvas width="32" height="32" aria-hidden="true"></canvas><b id="diamond-count">0</b></div>
-    <div id="lives" role="img" aria-label="Lives"></div>
+    <button id="menu-button" type="button" data-l aria-label="Menu"><i></i><i></i><i></i></button>
+    <div id="title"><h1 id="level-name" dir="auto"></h1><p id="level-hint" dir="auto"></p></div>
+    <div id="time" role="timer" data-l aria-label="Time"></div>
+    <div id="moves" data-l aria-label="Moves left" hidden></div>
+    <button id="speed" type="button" dir="ltr" data-l aria-label="Speed of the replay" hidden></button>
+    <div id="diamonds" data-l aria-label="Diamonds left"><canvas width="32" height="32" aria-hidden="true"></canvas><b id="diamond-count">0</b></div>
+    <div id="lives" role="img" data-l aria-label="Lives"></div>
   </header>
-  <main id="stage"><canvas id="board" width="480" height="320" tabindex="-1" aria-label="The board"></canvas></main>
+  <main id="stage"><canvas id="board" width="480" height="320" tabindex="-1" data-l aria-label="The board"></canvas></main>
   <div id="pad" hidden><i></i><i></i><i></i><i></i></div>
 </div>
 <section id="menu" class="screen">
   <div class="kye" aria-hidden="true"></div>
   <nav class="tiles">
-    <button type="button" data-go="play" class="green" data-first>Play</button>
-    <button type="button" data-go="editor" class="yellow">Editor</button>
-    <button type="button" data-go="levels" class="blue">Levels</button>
-    <button type="button" data-go="settings" class="pink">Settings</button>
-    <button type="button" data-go="help" class="purple">Help</button>
+    <button type="button" data-go="play" class="green" data-first data-t>Play</button>
+    <button type="button" data-go="editor" class="yellow" data-t>Editor</button>
+    <button type="button" data-go="levels" class="blue" data-t>Levels</button>
+    <button type="button" data-go="settings" class="pink" data-t>Settings</button>
+    <button type="button" data-go="help" class="purple" data-t>Help</button>
   </nav>
   <button type="button" id="account-button" class="plain" data-go="account" hidden></button>
 </section>

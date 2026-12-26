@@ -1,4 +1,6 @@
 // The player's account. A guest needs none of this: every call may fail and the game goes on.
+import { t } from './i18n.js';
+
 const API = 'api/';
 
 export const NAMES = { google: 'Google', microsoft: 'Microsoft', discord: 'Discord' };
@@ -17,6 +19,9 @@ export class Account {
     this.timer = 0;
     this.changed = () => {};
   }
+
+  // The server calls somebody without a name Player.
+  get called() { return this.user.name === 'Player' ? t('Player') : this.user.name; }
 
   async load() {
     try {

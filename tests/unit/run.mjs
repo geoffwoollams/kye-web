@@ -5,7 +5,8 @@ import path from 'node:path';
 import { Clock, STEP } from '../../src/clock.js';
 import { pack, unpack } from '../../src/progress.js';
 import * as share from '../../src/share.js';
-import { parseLevel, levelText, optionTexts } from '../../src/engine/level.js';
+import { parseLevel, levelText } from '../../src/engine/level.js';
+import { optionTexts } from '../../src/names.js';
 import { World } from '../../src/engine/world.js';
 import * as replays from '../../src/replay.js';
 import { Motion } from '../../src/view/motion.js';
@@ -256,4 +257,5 @@ test('hostile levels become harmless', () => {
   assert.deepEqual(share.fromFile(share.toBytes('99999999\n' + levelText(l))).length, 1);
 });
 
+await import('./texts.mjs');
 console.log(`PASS ${done}`);

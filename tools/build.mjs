@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { LANGUAGES } from '../src/i18n.js';
 
 process.chdir(path.join(import.meta.dirname, '..'));
 const version = JSON.parse(fs.readFileSync('package.json')).version;
@@ -20,7 +21,9 @@ const asset = (name, content) => {
 
 const pictures = {};
 for (const f of ['sprites.png', 'kye.svg', 'tiles.svg', 'quicksand.woff2']) pictures[f] = asset(f, read('src/assets/' + f));
-const files = { sprites: pictures['sprites.png'], levels: asset('levels.txt', read('src/data/levels.txt')) };
+const languages = {};
+for (const { code } of LANGUAGES) if (fs.existsSync(`src/i18n/${code}.json`)) languages[code] = asset(code + '.json', JSON.stringify(JSON.parse(read(`src/i18n/${code}.json`))));
+const files = { languages, sprites: pictures['sprites.png'], levels: asset('levels.txt', read('src/data/levels.txt')) };
 
 const css = (await transform(String(read('src/style.css')).replace(/url\("assets\/([\w.-]+)"\)/g, (_, f) => `url("${path.basename(pictures[f])}")`), { loader: 'css', minify: true, target: ['chrome80', 'firefox78', 'safari14'] })).code;
 const js = (await build({
@@ -50,7 +53,7 @@ for (const [name, content] of out) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, content);
   let size = content.length;
-  if (/\.(html|js|css|svg|txt|webmanifest)$/.test(name)) {
+  if (/\.(html|js|json|css|svg|txt|webmanifest)$/.test(name)) {
     const br = zlib.brotliCompressSync(content, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: content.length } });
     fs.writeFileSync(file + '.br', br);
     fs.writeFileSync(file + '.gz', zlib.gzipSync(content, { level: 9 }));

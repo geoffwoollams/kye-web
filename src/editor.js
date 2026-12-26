@@ -1,10 +1,12 @@
 import * as ui from './ui.js';
 import { h, button } from './ui.js';
 import { KINDS, isWallCode } from './engine/items.js';
-import { WIDTH, HEIGHT, LONGEST_TIME, MOST_MOVES, WIDEST_SIGHT, countDiamonds, cleanOptions, optionTexts } from './engine/level.js';
+import { WIDTH, HEIGHT, LONGEST_TIME, MOST_MOVES, WIDEST_SIGHT, countDiamonds, cleanOptions } from './engine/level.js';
 import { drawIcon, drawLevel } from './view/view.js';
 import { openAny, download } from './screens.js';
 import * as share from './share.js';
+import { t, tn, list as listed } from './i18n.js';
+import { itemName, optionTexts } from './names.js';
 
 const PALETTE = ['', ...Object.values(KINDS).filter(k => k.code).map(k => k.name)];
 
@@ -12,13 +14,13 @@ const empty = () => {
   const rows = [];
   for (let y = 0; y < HEIGHT; y++) rows.push(y === 0 || y === HEIGHT - 1 ? '5'.repeat(WIDTH) : '5' + ' '.repeat(WIDTH - 2) + '5');
   rows[1] = '5'.padEnd(15) + 'K'.padEnd(14) + '5';
-  return { name: 'MYLEVEL', hint: 'Good luck!', message: 'Yay you completed the level!', rows };
+  return { name: t('MYLEVEL'), hint: t('Good luck!'), message: t('Yay you completed the level!'), rows };
 };
 
 // Putting the same item on its place again turns it.
 const TURNS = ['stickerlr stickertb', 'bouncerright bouncerdown bouncerleft bouncerup', 'sliderright sliderdown sliderleft sliderup',
-  'rockyright rockydown rockyleft rockyup', 'clocker anticlocker', 'doorlr doorrl doorud doordu', 'timer3 timer4 timer5 timer6 timer7 timer8 timer9'].map(t => t.split(' '));
-const turned = name => { const t = TURNS.find(names => names.includes(name)); return t && t[(t.indexOf(name) + 1) % t.length]; };
+  'rockyright rockydown rockyleft rockyup', 'clocker anticlocker', 'doorlr doorrl doorud doordu', 'timer3 timer4 timer5 timer6 timer7 timer8 timer9'].map(names => names.split(' '));
+const turned = name => { const names = TURNS.find(names => names.includes(name)); return names && names[(names.indexOf(name) + 1) % names.length]; };
 
 export class Editor {
   constructor(app) {
@@ -43,6 +45,17 @@ export class Editor {
     return this.show();
   }
 
+  // Whether there is only the empty level, whose texts are in the language in which it was made.
+  untouched() {
+    const plain = share.toLink(empty()), { draft } = this.app.store.settings;
+    return (!this.level || share.toLink(this.level) === plain) && (!draft || draft === plain);
+  }
+
+  forget() {
+    this.level = null;
+    this.app.store.change(() => { delete this.app.store.settings.draft; });
+  }
+
   set(level) {
     this.level = { ...level, rows: level.rows.slice() };
     this.saved = JSON.stringify(this.level);
@@ -59,24 +72,24 @@ export class Editor {
   get shown() { return this.section && ui.current() && ui.current().element === this.section; }
 
   show() {
-    const c = this.canvas = h('canvas', { tabindex: 0, 'data-first': true, 'aria-label': 'The level. Arrow keys move, Space puts the chosen item.' });
+    const c = this.canvas = h('canvas', { tabindex: 0, 'data-first': true, 'aria-label': t('The level. Arrow keys move, Space puts the chosen item.') });
     const gem = h('canvas', { 'aria-hidden': 'true' });
     drawIcon(gem, this.app.sheet, 'diamond', 32);
     this.number = h('span', {});
     this.count = h('span', { class: 'count' }, gem, this.number);
-    this.title = h('h2', {});
+    this.title = h('h2', { dir: 'auto' });
     this.now = h('span', { class: 'now' });
     this.buttons = {};
-    const items = h('div', { id: 'items', role: 'toolbar', 'aria-label': 'Items' }, PALETTE.map(name => {
+    const items = h('div', { id: 'items', role: 'toolbar', 'aria-label': t('Items') }, PALETTE.map(name => {
       const icon = h('canvas', {});
       if (name) drawIcon(icon, this.app.sheet, name, 32);
-      const label = name ? KINDS[name].nice : 'Eraser';
+      const label = itemName(name);
       return this.buttons[name] = h('button', { type: 'button', title: label, 'aria-label': label, onclick: () => this.pick(name) }, icon);
     }));
-    this.section = h('section', { id: 'editor', class: 'screen full', role: 'dialog', 'aria-label': 'Editor' },
-      h('div', { class: 'top' }, button('Back', 'grey', () => this.close()), this.title, this.now, this.count,
-        h('div', { class: 'tools' }, button('New', 'orange', () => this.fresh()), button('Open', 'yellow', () => this.load()), button('Save', 'blue', () => this.save()),
-          button('Undo', 'grey', () => this.undo()), button('Level options', 'purple', () => this.menu()), button('Play', 'green', () => this.play()))),
+    this.section = h('section', { id: 'editor', class: 'screen full', role: 'dialog', 'aria-label': t('Editor') },
+      h('div', { class: 'top' }, button(t('Back'), 'grey', () => this.close()), this.title, this.now, this.count,
+        h('div', { class: 'tools' }, button(t('New'), 'orange', () => this.fresh()), button(t('Open'), 'yellow', () => this.load()), button(t('Save'), 'blue', () => this.save()),
+          button(t('Undo'), 'grey', () => this.undo()), button(t('Level options'), 'purple', () => this.menu()), button(t('Play'), 'green', () => this.play()))),
       h('div', { class: 'area' }, c), items);
     let drag = false;
     const at = e => {
@@ -98,7 +111,7 @@ export class Editor {
       this.point(e.pointerType === 'mouse' ? p : null);
       if (drag) this.put(p, drag);
     });
-    for (const t of ['pointerup', 'pointercancel']) c.addEventListener(t, () => { if (drag) { drag = false; this.keep(); } });
+    for (const type of ['pointerup', 'pointercancel']) c.addEventListener(type, () => { if (drag) { drag = false; this.keep(); } });
     c.addEventListener('pointerleave', () => { if (!drag) this.point(null); });
     this.section.addEventListener('wheel', e => { if (e.target === c) this.turn(e.deltaY > 0 ? 1 : -1); }, { passive: true });
     this.section.addEventListener('keydown', e => {
@@ -170,16 +183,16 @@ export class Editor {
   }
 
   info() {
-    this.title.textContent = this.level.name || 'New level';
+    this.title.textContent = this.level.name || t('New level');
     const n = countDiamonds(this.level);
-    this.number.textContent = n + (n === 1 ? ' diamond' : ' diamonds');
+    this.number.textContent = tn(n, '{n} diamond', '{n} diamonds');
   }
 
   pick(name) {
     this.item = name;
     for (const n in this.buttons) this.buttons[n].setAttribute('aria-pressed', String(n === name));
     this.buttons[name].scrollIntoView({ block: 'nearest' });
-    this.now.textContent = name ? KINDS[name].nice : 'Eraser';
+    this.now.textContent = itemName(name);
     this.erased = false;
     if (this.cursor && this.size) this.draw(this.cursor);
   }
@@ -262,7 +275,7 @@ export class Editor {
     this.app.store.change(() => { this.app.store.settings.draft = draft; });
   }
 
-  copy() { ui.copy(share.toK64(this.level), 'The level was copied.'); }
+  copy() { ui.copy(share.toK64(this.level), t('The level was copied.')); }
 
   play() {
     this.keep();
@@ -271,7 +284,7 @@ export class Editor {
   }
 
   async leave(then) {
-    if (this.level && JSON.stringify(this.level) !== this.saved && !await ui.ask('Unsaved changes', 'The level in the editor has changes that are not saved.', [['Keep it', 'green', false], ['Replace it', 'orange', true]])) return;
+    if (this.level && JSON.stringify(this.level) !== this.saved && !await ui.ask(t('Unsaved changes'), t('The level in the editor has changes that are not saved.'), [[t('Keep it'), 'green', false], [t('Replace it'), 'orange', true]])) return;
     then();
   }
 
@@ -285,7 +298,7 @@ export class Editor {
   fresh() { this.leave(() => this.replace(empty())); }
 
   load() {
-    const mine = button('My levels', 'blue', () => { ui.close(); this.mine(); });
+    const mine = button(t('My levels'), 'blue', () => { ui.close(); this.mine(); });
     this.leave(() => openAny(this.app, level => this.replace(level), mine));
   }
 
@@ -295,29 +308,29 @@ export class Editor {
     const draw = () => {
       list.textContent = '';
       list.append(...(mine.length ? mine.map(m => h('div', { class: 'level' },
-        h('button', { type: 'button', onclick: () => { const l = share.fromLink(m.text); if (l) { ui.close(); this.replace(l); } } }, h('span', { class: 't' }, h('b', {}, m.name))),
-        button('Delete', 'orange', async () => {
-          if (!await ui.ask('Delete it?', m.name, [['Keep', 'green', false], ['Delete', 'orange', true]])) return;
+        h('button', { type: 'button', onclick: () => { const l = share.fromLink(m.text); if (l) { ui.close(); this.replace(l); } } }, h('span', { class: 't' }, h('b', { dir: 'auto' }, m.name))),
+        button(t('Delete'), 'orange', async () => {
+          if (!await ui.ask(t('Delete the level?'), m.name, [[t('Keep'), 'green', false], [t('Delete'), 'orange', true]])) return;
           store.change(() => { const n = mine.findIndex(x => x.name === m.name); if (n >= 0) mine.splice(n, 1); });
           draw();
           const b = s.querySelector('button');
           if (b) b.focus();
-        }))) : [h('p', {}, 'Nothing saved yet.')]));
+        }))) : [h('p', {}, t('Nothing saved yet.'))]));
     };
     draw();
-    const s = ui.screen('mine', 'My levels', {}, h('div', { class: 'scroll' }, list));
+    const s = ui.screen('mine', t('My levels'), {}, h('div', { class: 'scroll' }, list));
     ui.open(s, { back: () => { ui.close(); this.resize(); } });
   }
 
   async keepHere() {
     const { store } = this.app, { mine } = store, entry = { name: this.level.name, text: share.toLink(this.level) };
-    if (!entry.name) { ui.note('Give the level a name first.'); return; }
+    if (!entry.name) { ui.note(t('Give the level a name first.')); return; }
     const same = () => mine.findIndex(m => m.name.toLowerCase() === entry.name.toLowerCase());
-    if (same() >= 0 && mine[same()].text !== entry.text && !await ui.ask('Replace it?', `There is already a level called ${entry.name}.`, [['Keep it', 'green', false], ['Replace', 'orange', true]])) return;
-    if (!store.change(() => { if (same() >= 0) mine[same()] = entry; else mine.push(entry); })) { ui.note('This browser does not keep it. Save it as a file instead.'); return; }
+    if (same() >= 0 && mine[same()].text !== entry.text && !await ui.ask(t('Replace the level?'), t('There is already a level called {name}.', { name: entry.name }), [[t('Keep it'), 'green', false], [t('Replace it'), 'orange', true]])) return;
+    if (!store.change(() => { if (same() >= 0) mine[same()] = entry; else mine.push(entry); })) { ui.note(t('This browser could not keep the level. Save it as a file instead.')); return; }
     this.saved = JSON.stringify(this.level);
     ui.close();
-    ui.note('Saved in this browser, under Open, My levels.');
+    ui.note(t('Saved in this browser, under Open, My levels.'));
   }
 
   save() {
@@ -330,49 +343,50 @@ export class Editor {
     const old = async () => {
       if (!level.options) return file('.kye', share.toFile([level]));
       ui.close();
-      const go = await ui.ask('Save without the level options?', `A .kye file cannot hold them. Left out will be: ${optionTexts(level.options).join(', ')}.${countDiamonds(level) ? '' : ' Without them the level cannot be completed.'}`,
-        [['Save as .k64', 'green', 'k64'], ['Save as .kye', 'orange', 'kye'], ['Cancel', 'grey', '']]);
+      const go = await ui.ask(t('Save without the level options?'), [t('A .kye file cannot hold them. Left out will be: {rules}.', { rules: listed(optionTexts(level.options)) }), countDiamonds(level) ? '' : t('Without them the level cannot be completed.')].join(' ').trim(),
+        [[t('Save as {type}', { type: '.k64' }), 'green', 'k64'], [t('Save as {type}', { type: '.kye' }), 'orange', 'kye'], [t('Cancel'), 'grey', '']]);
       if (go) download(share.fileName(level.name) + '.' + go, go === 'k64' ? share.toK64(level) + '\n' : share.toFile([level]));
       if (go === 'k64') this.saved = JSON.stringify(level);
     };
-    ui.open(h('section', { id: 'save', class: 'screen center', role: 'dialog', 'aria-label': 'Save the level' }, h('div', { class: 'box' },
-      h('h3', {}, 'Save the level'),
+    ui.open(h('section', { id: 'save', class: 'screen center', role: 'dialog', 'aria-label': t('Save the level') }, h('div', { class: 'box' },
+      h('h3', {}, t('Save the level')),
       h('div', { class: 'stack' },
-        button('Save as .k64', 'green', () => file('.k64', share.toK64(level) + '\n'), { 'data-first': true }),
-        button('Keep in this browser', 'blue', () => this.keepHere()),
-        button('Save as .kye (legacy)', 'yellow', old),
-        button('Cancel', 'grey', ui.close)))), { over: true });
+        button(t('Save as {type}', { type: '.k64' }), 'green', () => file('.k64', share.toK64(level) + '\n'), { 'data-first': true }),
+        button(t('Keep in this browser'), 'blue', () => this.keepHere()),
+        button(t('Save as {type} (older format)', { type: '.kye' }), 'yellow', old),
+        button(t('Cancel'), 'grey', ui.close)))), { over: true });
   }
 
   // The level's texts and rules.
   menu() {
-    const field = (name, label) => h('label', { class: 'field' }, label, h('input', { type: 'text', maxLength: 300, value: this.level[name], autocomplete: 'off', oninput: e => { this.level[name] = share.clean({ ...this.level, [name]: e.target.value })[name]; this.info(); } }));
+    const field = (name, label) => h('label', { class: 'field' }, label, h('input', { type: 'text', dir: 'auto', maxLength: 300, value: this.level[name], autocomplete: 'off', oninput: e => { this.level[name] = share.clean({ ...this.level, [name]: e.target.value })[name]; this.info(); } }));
     const options = this.level.options || {};
     const choice = (value, list) => h('select', { onchange: () => rules() }, list.map(([v, text]) => h('option', { value: v, selected: v === value }, text)));
-    const time = h('input', { type: 'number', min: 0, max: LONGEST_TIME, placeholder: 'None', value: options.time || '', oninput: () => rules() });
-    const end = choice(options.survive ? 'win' : 'lose', [['lose', 'Kye loses'], ['win', 'Kye wins']]);
-    const lives = choice(String(options.lives === undefined ? 3 : options.lives), [['1', '1'], ['3', '3'], ['0', 'Unlimited']]);
+    const time = h('input', { type: 'number', min: 0, max: LONGEST_TIME, placeholder: t('None'), value: options.time || '', oninput: () => rules() });
+    const end = choice(options.survive ? 'win' : 'lose', [['lose', t('Kye loses')], ['win', t('Kye wins')]]);
+    const lives = choice(String(options.lives === undefined ? 3 : options.lives), [['1', '1'], ['3', '3'], ['0', t('Unlimited')]]);
     const count = (name, most, none) => h('input', { type: 'number', min: 0, max: most, placeholder: none, value: options[name] || '', oninput: () => rules() });
-    const moves = count('moves', MOST_MOVES, 'None'), sight = count('sight', WIDEST_SIGHT, 'All');
+    const moves = count('moves', MOST_MOVES, t('None')), sight = count('sight', WIDEST_SIGHT, t('All'));
     const about = h('p', { class: 'soft' });
     const rules = () => {
       const now = cleanOptions({ time: Math.min(LONGEST_TIME, +time.value), survive: end.value === 'win', lives: +lives.value, moves: Math.min(MOST_MOVES, +moves.value), sight: Math.min(WIDEST_SIGHT, +sight.value) });
       if (now) this.level.options = now; else delete this.level.options;
       end.disabled = !(now && now.time);
       const wins = now && now.survive, none = !countDiamonds(this.level);
-      about.textContent = wins ? (none ? 'Kye has to survive until the time is over.' : 'Kye has to survive until the time is over, or collect every diamond.') + (now.moves ? ' Without moves left Kye stands still.' : '') : none ? 'There are no diamonds: the level can be played, but not completed.' : '';
+      about.textContent = !wins ? (none ? t('There are no diamonds: the level can be played, but not completed.') : '')
+        : [none ? t('Kye has to survive until the time is over.') : t('Kye has to survive until the time is over, or collect every diamond.'), now.moves ? t('When no moves are left, Kye stands still.') : ''].join(' ').trim();
     };
     rules();
     const close = () => { this.keep(); ui.close(); this.resize(); };
-    ui.open(h('section', { id: 'level-menu', class: 'screen center', role: 'dialog', 'aria-label': 'Level options' }, h('div', { class: 'box' },
-      h('h3', {}, 'Level options'),
-      h('div', { class: 'texts' }, field('name', 'Name'), field('hint', 'Hint'), field('message', 'Text at the end')),
-      h('div', { class: 'rules' }, h('label', { class: 'field' }, 'Time limit (seconds)', time), h('label', { class: 'field' }, 'When it is over', end), h('label', { class: 'field' }, 'Lives', lives),
-        h('label', { class: 'field' }, 'Move limit', moves), h('label', { class: 'field' }, 'Visible squares', sight)),
+    ui.open(h('section', { id: 'level-menu', class: 'screen center', role: 'dialog', 'aria-label': t('Level options') }, h('div', { class: 'box' },
+      h('h3', {}, t('Level options')),
+      h('div', { class: 'texts' }, field('name', t('Name')), field('hint', t('Hint')), field('message', t('Text at the end'))),
+      h('div', { class: 'rules' }, h('label', { class: 'field' }, t('Time limit (seconds)'), time), h('label', { class: 'field' }, t('When the time is over'), end), h('label', { class: 'field' }, t('Lives'), lives),
+        h('label', { class: 'field' }, t('Move limit'), moves), h('label', { class: 'field' }, t('Visible squares'), sight)),
       about,
       h('div', { class: 'buttons' },
-        button('Done', 'green', close, { 'data-first': true }),
-        button('Copy a link', 'purple', () => ui.copy(location.origin + location.pathname + '#level=' + share.toLink(this.level), 'The link was copied.')),
-        button('Copy as K64', 'purple', () => this.copy())))), { back: close, over: true });
+        button(t('Done'), 'green', close, { 'data-first': true }),
+        button(t('Copy a link'), 'purple', () => ui.copy(location.origin + location.pathname + '#level=' + share.toLink(this.level), t('The link was copied.'))),
+        button(t('Copy as K64'), 'purple', () => this.copy())))), { back: close, over: true });
   }
 }

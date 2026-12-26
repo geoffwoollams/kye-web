@@ -14,6 +14,7 @@ CREATE TABLE identities (
     subject    VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     user_id    BIGINT UNSIGNED NOT NULL,
     name       VARCHAR(64) NOT NULL,
+    email      VARCHAR(254) NOT NULL COMMENT 'Fills in how to reach the player in a bug report',
     created_at INT UNSIGNED NOT NULL,
     PRIMARY KEY (provider, subject),
     UNIQUE KEY user_provider (user_id, provider),

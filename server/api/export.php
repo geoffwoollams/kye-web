@@ -19,7 +19,7 @@ run('GET', static function (): void {
         'created' => $date($user['created_at']),
         'sign_ins' => array_map(
             static fn(array $i): array => [
-                'provider' => $i['provider'], 'subject' => $i['subject'], 'name' => $i['name'], 'created' => $date($i['created_at']),
+                'provider' => $i['provider'], 'subject' => $i['subject'], 'name' => $i['name'], 'email' => $i['email'], 'created' => $date($i['created_at']),
             ],
             identities($userId),
         ),

@@ -133,6 +133,7 @@ async function all(kind) {
   await e.page.click('[data-go=settings]');
   await e.page.click('text=Report a bug');
   await e.page.locator('#report textarea').fill('From ' + tag);
+  assert.equal(await e.page.getByLabel('How to reach you').inputValue(), await e.page.evaluate(() => (kye.account.user ? kye.account.user.contact : '')));
   await e.page.click('#report >> text="Send"');
   await e.page.waitForFunction(() => /was sent/.test(document.getElementById('note').textContent));
 

@@ -166,7 +166,7 @@ function who(array $session): ?array
     if ($user === null || !preg_match('/^[\w-]{22}$/D', $user['id'] ?? '') || ($ids[$user['id']] ??= $user['name']) === '') {
         return null;
     }
-    unset($user['id']);
+    unset($user['id'], $user['contact']);
     return $user;
 }
 
@@ -261,7 +261,7 @@ $line = (string) $login->cookie(O);
 check('the sign-in cookie is bound to the browser', $login->status === 302 && stripos($line, '; httponly') && stripos($line, '; secure')
     && stripos($line, '; samesite=lax') && stripos($line, '; path=/game/api/;') && stripos($line, '; max-age=600'), $line);
 parse_str((string) parse_url((string) $login->header('location'), PHP_URL_QUERY), $q);
-check('only the least is asked for', $q['scope'] === 'openid profile' && $q['code_challenge_method'] === 'S256' && isset($q['nonce'], $q['state']));
+check('only the least is asked for', $q['scope'] === 'openid profile email' && $q['code_challenge_method'] === 'S256' && isset($q['nonce'], $q['state']));
 foreach (['google', 'microsoft', 'discord'] as $provider) {
     $b = new Browser();
     $back = $b->begin($provider, "first-$provider");
@@ -273,6 +273,7 @@ foreach (['google', 'microsoft', 'discord'] as $provider) {
     check("$provider: the sign-in cookie is gone", !isset($b->cookies[O]));
     $s = $b->session();
     check("$provider: name and provider", who($s) === ['name' => "Name of first-$provider", 'providers' => [$provider]] && is_string($s['csrf']), $s);
+    check("$provider: how to reach the player", $s['user']['contact'] === "first-$provider@example.com", $s);
     check("$provider: the token itself is not stored", number('SELECT COUNT(*) FROM sessions WHERE token_hash = ?', [hash('sha256', $b->cookies[S][0], true)]) === 1);
     check("$provider: the same state again", ending($b->request('GET', $back)) === 'failed');
 }
@@ -291,6 +292,7 @@ $name = $b->session()['user']['name'];
 check('the name follows the provider, cleaned', str_starts_with($name, 'New <i>name</i> xx') && mb_strlen($name) === 64, $name);
 $b = new Browser();
 $b->signIn('discord', 'plain', 'no_global_name');
+check('no email address is no problem', $b->session()['user']['contact'] === '');
 check('discord: the user name if there is no other', $b->session()['user']['name'] === 'user-plain');
 check('no provider token is stored', number("SELECT COUNT(*) FROM signing_keys WHERE body LIKE '%never-store-this%'") === 0);
 
@@ -537,7 +539,7 @@ $data = $a->json();
 check('export', $a->status === 200 && $a->header('content-disposition') === 'attachment; filename="kye-export.json"'
     && array_keys($data) === ['created', 'sign_ins', 'sessions', 'last', 'levels'] && $data['levels']['first']['best_ms'] === 1234
     && $data['last'] === ['key' => 'first', 'at' => '2023-11-14T22:13:20Z'] && $data['sign_ins'][0]['provider'] === 'discord'
-    && $data['sign_ins'][0]['subject'] === 'linker-d' && count($data['sessions']) >= 1, $a->body);
+    && $data['sign_ins'][0]['subject'] === 'linker-d' && $data['sign_ins'][0]['email'] === 'linker-d@example.com' && count($data['sessions']) >= 1, $a->body);
 check('export has no secrets', !str_contains($a->body, $b->cookies[S][0]) && !str_contains($a->body, (string) $b->csrf));
 $token = $b->cookies[S];
 $a = $b->post('logout.php', '');

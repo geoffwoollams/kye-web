@@ -17,7 +17,8 @@ run('GET', static function (): void {
     if ($session !== null) {
         $identities = identities($session['user_id']);
         // The id only says whether it is the same player as before.
-        $user = ['id' => substr(b64url(hash_hmac('sha256', 'player|' . $session['user_id'], app_key(), true)), 0, 22), 'name' => $identities[0]['name'] ?? 'Player', 'providers' => array_column($identities, 'provider')];
+        $user = ['id' => substr(b64url(hash_hmac('sha256', 'player|' . $session['user_id'], app_key(), true)), 0, 22), 'name' => $identities[0]['name'] ?? 'Player',
+            'contact' => array_values(array_filter(array_column($identities, 'email')))[0] ?? '', 'providers' => array_column($identities, 'provider')];
     } elseif (isset($_COOKIE[SESSION_COOKIE])) {
         forget_session_cookie();
     }

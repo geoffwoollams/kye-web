@@ -104,6 +104,35 @@ test('every level survives a link, K64 and a file', () => {
   assert.deepEqual(share.fromFile(share.toBytes('1\n' + levelText(tidy[0]))), [tidy[0]]);
 });
 
+test('the options of a level survive, except in a .kye file', () => {
+  const plain = share.clean(levels[0].level);
+  for (const options of [{ time: 90 }, { time: 5999, survive: true, lives: 1 }, { lives: 0 }]) {
+    const l = { ...plain, options };
+    assert.deepEqual(share.fromLink(share.toLink(l)), l);
+    assert.deepEqual(share.fromK64(share.toK64(l)), l);
+    assert.deepEqual(share.fromFile(share.toBytes(share.toK64(l) + '\n' + share.toK64(plain))), [l, plain]);
+    assert.deepEqual(share.fromFile(share.toBytes(share.toFile([l, plain]))), [plain, plain]);
+    assert.equal(levelText(l).split('\n').slice(0, 23).join('\n') + '\n', levelText(plain));
+  }
+  for (const options of [{}, [], 5, 'x', { time: 0 }, { time: -5 }, { time: 1e9 }, { time: '60' }, { time: NaN }, { lives: 3 }, { lives: 7 }, { survive: true }, { other: 1 }]) {
+    assert.deepEqual(share.clean({ ...plain, options }), plain);
+    assert.deepEqual(share.fromK64(share.toK64({ ...plain, options })), plain);
+  }
+});
+
+test('time limits', () => {
+  const rows = Array.from({ length: 20 }, (_, y) => (y === 0 || y === 19 ? '5'.repeat(30) : '5' + (y === 9 ? 'K*' : '  ') + ' '.repeat(26) + '5'));
+  const run = (options, held) => {
+    const w = new World({ name: '', hint: '', message: '', rows, options });
+    while (w.state === 'playing' && w.elapsed < 1000) w.step({ x: held, y: 0, down: w.elapsed === 0 });
+    return [w.state, w.elapsed, w.lives];
+  };
+  assert.deepEqual(run({ time: 2 }, 0), ['failed', 120, 0]);
+  assert.deepEqual(run({ time: 2, survive: true, lives: 1 }, 0), ['complete', 120, 1]);
+  assert.deepEqual(run({ time: 2 }, 1), ['complete', 1, 3]);
+  assert.deepEqual(run(undefined, 0), ['playing', 1000, 3]);
+});
+
 test('hostile levels become harmless', () => {
   const evil = { name: '<img src=x onerror=alert(1)>\u0000\n2', hint: 'x'.repeat(9999), message: '', rows: ['K'.repeat(99), '\u0007<>&"', ...Array(50).fill('*'.repeat(40))] };
   const l = share.clean(evil);

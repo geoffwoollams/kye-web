@@ -1,7 +1,7 @@
 import * as ui from './ui.js';
 import { h, button } from './ui.js';
 import { KINDS, isWallCode } from './engine/items.js';
-import { WIDTH, HEIGHT, countDiamonds } from './engine/level.js';
+import { WIDTH, HEIGHT, LONGEST_TIME, countDiamonds, cleanOptions } from './engine/level.js';
 import { drawIcon, drawLevel } from './view/view.js';
 import { openAny } from './screens.js';
 import * as share from './share.js';
@@ -60,7 +60,10 @@ export class Editor {
 
   show() {
     const c = this.canvas = h('canvas', { tabindex: 0, 'data-first': true, 'aria-label': 'The level. Arrow keys move, Space puts the chosen item.' });
-    this.count = h('span', {});
+    const gem = h('canvas', { 'aria-hidden': 'true' });
+    drawIcon(gem, this.app.sheet, 'diamond', 32);
+    this.number = h('span', {});
+    this.count = h('span', { class: 'count' }, gem, this.number);
     this.title = h('h2', {});
     this.now = h('span', { class: 'now' });
     this.buttons = {};
@@ -71,7 +74,9 @@ export class Editor {
       return this.buttons[name] = h('button', { type: 'button', title: label, 'aria-label': label, onclick: () => this.pick(name) }, icon);
     }));
     this.section = h('section', { id: 'editor', class: 'screen full', role: 'dialog', 'aria-label': 'Editor' },
-      h('div', { class: 'top' }, button('Back', 'grey', () => this.close()), this.title, this.count, this.now, h('span', {}, '\u00a0'), button('Undo', 'grey', () => this.undo()), h('span', {}, '\u00a0'), button('Level', 'yellow', () => this.menu()), h('span', {}, '\u00a0'), button('Play', 'green', () => this.play())),
+      h('div', { class: 'top' }, button('Back', 'grey', () => this.close()), this.title, this.now, this.count,
+        h('div', { class: 'tools' }, button('New', 'orange', () => this.fresh()), button('Open', 'yellow', () => this.load()), button('Save', 'blue', () => this.save()),
+          button('Undo', 'grey', () => this.undo()), button('Level', 'purple', () => this.menu()), button('Play', 'green', () => this.play()))),
       h('div', { class: 'area' }, c), items);
     let drag = false;
     const at = e => {
@@ -166,7 +171,8 @@ export class Editor {
 
   info() {
     this.title.textContent = this.level.name || 'New level';
-    this.count.textContent = '◆ ' + countDiamonds(this.level);
+    const n = countDiamonds(this.level);
+    this.number.textContent = n + (n === 1 ? ' diamond' : ' diamonds');
   }
 
   pick(name) {
@@ -256,16 +262,9 @@ export class Editor {
     this.app.store.change(() => { this.app.store.settings.draft = draft; });
   }
 
-  copy() { if (this.ready()) ui.copy(share.toK64(this.level), 'The level was copied.'); }
-
-  ready() {
-    if (countDiamonds(this.level)) return true;
-    ui.note('The level needs at least one diamond.');
-    return false;
-  }
+  copy() { ui.copy(share.toK64(this.level), 'The level was copied.'); }
 
   play() {
-    if (!this.ready()) return;
     this.keep();
     removeEventListener('resize', this.fit);
     this.app.play({ ...this.level, rows: this.level.rows.slice() }, 'editor');
@@ -276,50 +275,95 @@ export class Editor {
     then();
   }
 
-  menu() {
-    const { app } = this, field = (name, label) => h('label', { class: 'field' }, label, h('input', { type: 'text', maxLength: 300, value: this.level[name], autocomplete: 'off', oninput: e => { this.level[name] = share.clean({ ...this.level, [name]: e.target.value })[name]; this.info(); } }));
-    const close = () => { this.keep(); ui.close(); this.resize(); };
-    const replace = level => { this.set(level); this.draw(); this.info(); this.keep(); };
-    const mine = app.store.mine;
-    const saveHere = async () => {
-      if (!this.level.name) return ui.note('Give the level a name first.');
-      const old = mine.findIndex(m => m.name.toLowerCase() === this.level.name.toLowerCase());
-      if (old >= 0 && mine[old].text !== share.toLink(this.level) && !await ui.ask('Replace it?', `There is already a level called ${this.level.name}.`, [['Keep it', 'green', false], ['Replace', 'orange', true]])) return undefined;
-      const entry = { name: this.level.name, text: share.toLink(this.level) };
-      const kept = app.store.change(() => {
-        const now = mine.findIndex(m => m.name.toLowerCase() === entry.name.toLowerCase());
-        if (now >= 0) mine[now] = entry; else mine.push(entry);
-      });
-      if (!kept) return ui.note('This browser does not keep it. Use "Save as .kye" instead.');
-      this.saved = JSON.stringify(this.level);
-      close();
-      return ui.note('Saved in this browser.');
+  replace(level) {
+    this.set(level);
+    this.resize();
+    this.info();
+    this.keep();
+  }
+
+  fresh() { this.leave(() => this.replace(empty())); }
+
+  load() {
+    const mine = button('My levels', 'blue', () => { ui.close(); this.mine(); });
+    this.leave(() => openAny(this.app, level => this.replace(level), mine));
+  }
+
+  // The levels kept in this browser.
+  mine() {
+    const { store } = this.app, { mine } = store, list = h('div', { class: 'inner' });
+    const draw = () => {
+      list.textContent = '';
+      list.append(...(mine.length ? mine.map(m => h('div', { class: 'level' },
+        h('button', { type: 'button', onclick: () => { const l = share.fromLink(m.text); if (l) { ui.close(); this.replace(l); } } }, h('span', { class: 't' }, h('b', {}, m.name))),
+        button('Delete', 'orange', async () => {
+          if (!await ui.ask('Delete it?', m.name, [['Keep', 'green', false], ['Delete', 'orange', true]])) return;
+          store.change(() => { const n = mine.findIndex(x => x.name === m.name); if (n >= 0) mine.splice(n, 1); });
+          draw();
+          const b = s.querySelector('button');
+          if (b) b.focus();
+        }))) : [h('p', {}, 'Nothing saved yet.')]));
     };
-    const list = () => {
-      const s = ui.screen('mine', 'My levels', {}, h('div', { class: 'scroll' }, h('div', { class: 'inner' }, mine.length ? mine.map(m => {
-        const row = h('div', { class: 'level' },
-          h('button', { type: 'button', onclick: () => this.leave(() => { const l = share.fromLink(m.text); if (l) { ui.close(); close(); replace(l); } }) }, h('span', { class: 't' }, h('b', {}, m.name))),
-          button('Delete', 'orange', async () => { if (await ui.ask('Delete it?', m.name, [['Keep', 'green', false], ['Delete', 'orange', true]])) { app.store.change(() => { const n = mine.findIndex(x => x.name === m.name); if (n >= 0) mine.splice(n, 1); }); row.remove(); } }));
-        return row;
-      }) : h('p', {}, 'Nothing saved yet.'))));
-      ui.open(s, { back: () => { ui.close(); this.resize(); } });
-    };
-    const download = levels => {
-      const url = URL.createObjectURL(new Blob([share.toFile(levels)], { type: 'text/plain' }));
-      h('a', { href: url, download: (this.level.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'level') + '.kye' }).click();
+    draw();
+    const s = ui.screen('mine', 'My levels', {}, h('div', { class: 'scroll' }, list));
+    ui.open(s, { back: () => { ui.close(); this.resize(); } });
+  }
+
+  async keepHere() {
+    const { store } = this.app, { mine } = store, entry = { name: this.level.name, text: share.toLink(this.level) };
+    if (!entry.name) { ui.note('Give the level a name first.'); return; }
+    const same = () => mine.findIndex(m => m.name.toLowerCase() === entry.name.toLowerCase());
+    if (same() >= 0 && mine[same()].text !== entry.text && !await ui.ask('Replace it?', `There is already a level called ${entry.name}.`, [['Keep it', 'green', false], ['Replace', 'orange', true]])) return;
+    if (!store.change(() => { if (same() >= 0) mine[same()] = entry; else mine.push(entry); })) { ui.note('This browser does not keep it. Save it as a file instead.'); return; }
+    this.saved = JSON.stringify(this.level);
+    ui.close();
+    ui.note('Saved in this browser, under Open, My levels.');
+  }
+
+  save() {
+    const { level } = this;
+    const file = (type, text) => {
+      const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+      h('a', { href: url, download: (level.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'level') + type }).click();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      this.saved = JSON.stringify(this.level);
+      if (type === '.k64' || !level.options) this.saved = JSON.stringify(level);
+      ui.close();
     };
+    ui.open(h('section', { id: 'save', class: 'screen center', role: 'dialog', 'aria-label': 'Save the level' }, h('div', { class: 'box' },
+      h('h3', {}, 'Save the level'),
+      level.options && h('p', { class: 'soft' }, 'A .kye file cannot hold the time limit and the number of lives.'),
+      h('div', { class: 'stack' },
+        button('Save as .k64', 'green', () => file('.k64', share.toK64(level) + '\n'), { 'data-first': true }),
+        button('Keep in this browser', 'blue', () => this.keepHere()),
+        button('Save as .kye', 'yellow', () => file('.kye', share.toFile([level]))),
+        button('Cancel', 'grey', ui.close)))), { over: true });
+  }
+
+  // The level's texts and rules.
+  menu() {
+    const field = (name, label) => h('label', { class: 'field' }, label, h('input', { type: 'text', maxLength: 300, value: this.level[name], autocomplete: 'off', oninput: e => { this.level[name] = share.clean({ ...this.level, [name]: e.target.value })[name]; this.info(); } }));
+    const options = this.level.options || {};
+    const choice = (value, list) => h('select', { onchange: () => rules() }, list.map(([v, text]) => h('option', { value: v, selected: v === value }, text)));
+    const time = h('input', { type: 'number', min: 0, max: LONGEST_TIME, placeholder: 'None', value: options.time || '', oninput: () => rules() });
+    const end = choice(options.survive ? 'win' : 'lose', [['lose', 'Kye loses'], ['win', 'Kye wins']]);
+    const lives = choice(String(options.lives === undefined ? 3 : options.lives), [['1', '1'], ['3', '3'], ['0', 'Unlimited']]);
+    const about = h('p', { class: 'soft' });
+    const rules = () => {
+      const now = cleanOptions({ time: Math.min(LONGEST_TIME, +time.value), survive: end.value === 'win', lives: +lives.value });
+      if (now) this.level.options = now; else delete this.level.options;
+      end.disabled = !(now && now.time);
+      const wins = now && now.survive, none = !countDiamonds(this.level);
+      about.textContent = wins ? (none ? 'Kye has to survive until the time is over.' : 'Kye has to survive until the time is over, or collect every diamond.') : none ? 'There are no diamonds: the level can be played, but not completed.' : '';
+    };
+    rules();
+    const close = () => { this.keep(); ui.close(); this.resize(); };
     ui.open(h('section', { id: 'level-menu', class: 'screen center', role: 'dialog', 'aria-label': 'Level' }, h('div', { class: 'box' },
-      field('name', 'Name'), field('hint', 'Hint'), field('message', 'Text at the end'),
+      h('div', { class: 'texts' }, field('name', 'Name'), field('hint', 'Hint'), field('message', 'Text at the end')),
+      h('div', { class: 'rules' }, h('label', { class: 'field' }, 'Time limit (seconds)', time), h('label', { class: 'field' }, 'When it is over', end), h('label', { class: 'field' }, 'Lives', lives)),
+      about,
       h('div', { class: 'buttons' },
-        button('Save', 'green', saveHere), button('My levels', 'blue', list),
-        button('Copy a link', 'purple', () => this.ready() && ui.copy(location.origin + location.pathname + '#level=' + share.toLink(this.level), 'The link was copied.')),
-        button('Copy as K64', 'purple', () => this.copy()),
-        button('Save as .kye', 'yellow', () => this.ready() && download([this.level])),
-        button('Open', 'yellow', () => this.leave(() => openAny(app, level => { close(); replace(level); }))),
-        button('New', 'orange', () => this.leave(() => { close(); replace(empty()); })),
-        button('Main menu', 'grey', () => { ui.close(); this.close(); }),
-        button('Done', 'grey', close, { 'data-first': true })))), { back: close, over: true });
+        button('Done', 'green', close, { 'data-first': true }),
+        button('Copy a link', 'purple', () => ui.copy(location.origin + location.pathname + '#level=' + share.toLink(this.level), 'The link was copied.')),
+        button('Copy as K64', 'purple', () => this.copy())))), { back: close, over: true });
   }
 }

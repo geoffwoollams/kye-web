@@ -70,7 +70,7 @@ function lock_user(int $userId): array
 function identities(int $userId): array
 {
     return query(
-        'SELECT provider, subject, name, created_at FROM identities WHERE user_id = ? ORDER BY created_at, provider',
+        'SELECT provider, subject, name, email, created_at FROM identities WHERE user_id = ? ORDER BY created_at, provider',
         [$userId],
     )->fetchAll();
 }

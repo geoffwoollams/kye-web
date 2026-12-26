@@ -11,7 +11,8 @@ Kye is a puzzle game by Colin Garbutt from 1992. You are the green circle. Colle
 - 512 levels, from the original ones to those of the community. A finished level opens the next one.
 - Keyboard, mouse, touch and controller.
 - Your best times are kept in the browser. Sign in with Google, Microsoft or Discord to continue on another device.
-- A level editor. Levels can be passed on as a link, as a `.kye` file or as `K64_…_K64` text.
+- A level editor. Levels can be passed on as a link, as a `.k64` or `.kye` file, or as `K64_…_K64` text.
+- Levels can have rules of their own: a time limit, which Kye has to beat or to survive, and one, three or unlimited lives.
 - It can be installed, and works without a connection after the first visit.
 
 ## Controls
@@ -25,13 +26,13 @@ Kye is a puzzle game by Colin Garbutt from 1992. You are the green circle. Colle
 
 The keys can be changed in the settings. There you also find the sound volume and less movement on the screen. Cheats are there too: all levels open, unlimited lives and god mode. On the main menu, R plays a random level.
 
-In the editor, P plays the level and Esc opens its menu. Page Up and Page Down, Tab or the mouse wheel change the item, the right button removes one, putting the same item again turns it, K copies the level as text, and Ctrl+Z takes back the last change.
+In the editor, P plays the level and Esc opens its texts and rules. New, Open and Save are above the level. A `.k64` file holds everything; a `.kye` file cannot hold the time limit and the lives. Page Up and Page Down, Tab or the mouse wheel change the item, the right button removes one, putting the same item again turns it, K copies the level as text, and Ctrl+Z takes back the last change.
 
 ## Your data
 
-Without signing in, everything stays in your browser. With an account the server keeps your name and number at Google, Microsoft or Discord, your best times and the last level; you can download or delete all of it in the game. A site can also switch on an event log: then the game reports when it is started and when a level is started, restarted, finished (with the time) or lost, and whether cheats are on, with a random number for the browser and the kind of browser and system.
+Without signing in, everything stays in your browser. With an account the server keeps your name, number and email address at Google, Microsoft or Discord, your best times and the last level; the email address only fills in how to reach you in a bug report; you can download or delete all of it in the game. A site can also switch on an event log: then the game reports when it is started and when a level is started, restarted, finished (with the time) or lost, and whether cheats are on, with a random number for the browser and the kind of browser and system.
 
-A bug can be reported in the settings or the help. The server keeps what you write, and the details about the game and the browser that are shown below it, unless you leave them out.
+A bug can be reported in the settings or the help. The server keeps what you write, how to reach you if you fill that in, and the details about the game and the browser that are shown below it.
 
 ## Thanks
 

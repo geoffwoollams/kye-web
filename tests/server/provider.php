@@ -47,7 +47,7 @@ if ($what === 'authorize') {
     $ok = ($q['response_type'] ?? '') === 'code' && ($q['client_id'] ?? '') === "client-$who"
         && ($q['redirect_uri'] ?? '') === REDIRECT && ($q['code_challenge_method'] ?? '') === 'S256'
         && preg_match('/^[\w-]{43}$/D', $q['code_challenge'] ?? '') && preg_match('/^[\w-]{43}$/D', $q['state'] ?? '')
-        && ($q['scope'] ?? '') === ($oidc ? 'openid profile' : 'identify')
+        && ($q['scope'] ?? '') === ($oidc ? 'openid profile email' : 'identify email')
         && (!$oidc || preg_match('/^[\w-]{43}$/D', $q['nonce'] ?? ''));
     if (!$ok) {
         $json(['error' => 'invalid_request'], 400);
@@ -121,7 +121,7 @@ if ($what === 'token') {
     $tenant = $q['test_tenant'] ?? TENANT;
     $claims = [
         'iss' => $who === 'google' ? 'https://accounts.google.com' : "https://login.microsoftonline.com/$tenant/v2.0",
-        'aud' => "client-$who", 'sub' => $user, 'name' => $name, 'nonce' => $q['nonce'], 'iat' => $now, 'exp' => $now + 3600,
+        'aud' => "client-$who", 'sub' => $user, 'name' => $name, 'email' => "$user@example.com", 'nonce' => $q['nonce'], 'iat' => $now, 'exp' => $now + 3600,
     ];
     if ($who === 'microsoft') {
         $claims['tid'] = $tenant;
@@ -221,7 +221,7 @@ if ($who === 'discord' && $what === 'me') {
         'me_id_number' => $json(['id' => 5]),
         'me_id_array' => $json(['id' => ['5']]),
         'no_global_name' => $json(['id' => $user, 'username' => "user-$user", 'global_name' => null]),
-        default => $json(['id' => $user, 'username' => "user-$user", 'global_name' => $name]),
+        default => $json(['id' => $user, 'username' => "user-$user", 'global_name' => $name, 'email' => "$user@example.com"]),
     };
 }
 $json(['error' => 'not found'], 404);

@@ -37,11 +37,11 @@ function finish(): string
         throw new SignInFailed('link-session');
     }
 
-    [$subject, $name] = who_signed_in($begun['provider'], $code, $begun['verifier'], $begun['nonce']);
+    [$subject, $name, $email] = who_signed_in($begun['provider'], $code, $begun['verifier'], $begun['nonce']);
     if ($userId === null) {
-        $userId = sign_in($begun['provider'], $subject, $name);
+        $userId = sign_in($begun['provider'], $subject, $name, $email);
     } else {
-        $result = link_identity($userId, $begun['provider'], $subject, $name);
+        $result = link_identity($userId, $begun['provider'], $subject, $name, $email);
         if ($result !== 'ok') {
             return $result;
         }

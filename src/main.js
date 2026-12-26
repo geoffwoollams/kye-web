@@ -1,6 +1,6 @@
 import { World } from './engine/world.js';
 import { Keys } from './engine/keys.js';
-import { WIDTH, HEIGHT, parseLevel } from './engine/level.js';
+import { WIDTH, HEIGHT, parseLevel, canBeWon } from './engine/level.js';
 import { View, drawIcon } from './view/view.js';
 import { Clock, STEP } from './clock.js';
 import { Input } from './input.js';
@@ -8,14 +8,14 @@ import * as sound from './sound.js';
 import { Store, readUnitySave } from './store.js';
 import { Account, machine } from './account.js';
 import * as ui from './ui.js';
-import { h, button } from './ui.js';
+import { h, button, fill } from './ui.js';
 import { fromLink } from './share.js';
+import { showResult } from './result.js';
 import { showLevels, showSettings, showHelp, showAccount } from './screens.js';
 import { Editor } from './editor.js';
 
 const $ = id => document.getElementById(id);
 const touch = matchMedia('(pointer: coarse)');
-const calmer = matchMedia('(prefers-reduced-motion: reduce)');
 const app = { store: null, account: null, levels: {}, keys: [] };
 window.kye = app;
 
@@ -173,6 +173,7 @@ function play(level, from) {
   ui.closeAll();
   start({ key: null, level, from });
   resume();
+  if (!canBeWon(level)) ui.note('This level has no diamonds. It can be played, but not completed.');
 }
 
 function restart() {
@@ -218,10 +219,20 @@ app.editor = new Editor(app);
 let shown = {};
 function bar(force) {
   if (force || shown.diamonds !== world.diamonds) $('diamond-count').textContent = shown.diamonds = world.diamonds;
+  if (force) {
+    const all = world.allLives;
+    fill($('lives'), ...Array.from({ length: all === Infinity ? 1 : all }, () => h('i', {})), ...(all === Infinity ? [h('b', {}, '∞')] : []));
+    $('time').hidden = !world.limit;
+  }
   if (force || shown.lives !== world.lives) {
     shown.lives = world.lives;
-    [...$('lives').children].forEach((e, n) => e.classList.toggle('lost', n >= world.lives));
-    $('lives').setAttribute('aria-label', world.lives + (world.lives === 1 ? ' life' : ' lives'));
+    [...$('lives').querySelectorAll('i')].forEach((e, n) => e.classList.toggle('lost', n >= world.lives));
+    $('lives').setAttribute('aria-label', world.lives === Infinity ? 'Unlimited lives' : world.lives + (world.lives === 1 ? ' life' : ' lives'));
+  }
+  if (world.limit && (force || shown.left !== world.left)) {
+    shown.left = world.left;
+    $('time').textContent = ui.time(world.left * 1000);
+    $('time').classList.toggle('low', world.left <= 10);
   }
 }
 
@@ -271,28 +282,33 @@ function toMenu() {
 function ended() {
   stop();
   const won = world.state === 'complete', next = won && neighbour(1), name = game.level.name;
-  let line = won ? game.level.message : world.reason, times = null, more = { reason: world.reason };
+  let line = won ? game.level.message || world.reason : world.reason, time = '', note = '', record = false, more = { reason: world.reason };
   if (won) {
     sound.play('complete');
     const ms = Math.max(1, Math.round(world.elapsed * STEP * 1000));
     more = { time: ms };
-    if (world.cheated) times = `Time ${ui.time(ms)}, not kept because of the cheats`;
+    time = ui.time(ms);
+    if (world.cheated) note = 'Not kept because of the cheats';
     else if (game.key) {
       const before = app.store.best[game.key], better = app.store.finish(game.key, ms);
       app.account.later();
-      times = `Time ${ui.time(ms)}` + (better ? (before ? ', a new best time!' : '') : `, best ${ui.time(before)}`);
-    } else times = `Time ${ui.time(ms)}`;
+      record = better && !!before;
+      if (!better) note = `Best ${ui.time(before)}`;
+    }
   }
   tell(won ? 'level_complete' : 'level_failed', name, more);
-  const last = won && game.key && !next;
-  const s = h('section', { id: won ? 'complete' : 'failed', class: 'screen center', role: 'dialog', 'aria-label': won ? 'Level complete' : 'Level failed' },
-    h('h2', {}, won ? 'Level complete' : 'Level failed'), h('p', {}, line || ''), times && h('p', { class: 'time' }, times), last && h('p', {}, 'That was the last level.'),
-    h('div', { class: 'stack' },
-      game.from === 'editor' && button('Back to the editor', 'yellow', () => app.editor.back(), { 'data-first': true }),
-      next && button('Next level', 'green', () => playKey(next), { 'data-first': true }),
-      button(won ? 'Play again' : 'Try again', won ? 'orange' : 'green', restart, { 'data-first': !next && game.from !== 'editor' }),
-      game.from !== 'editor' && button('Levels', 'blue', () => showLevels(app)),
-      button('Main menu', 'grey', toMenu)));
+  const editor = game.from === 'editor';
+  const s = showResult({
+    won, line, time, note, record, sheet: app.sheet, calm: view.calm,
+    last: won && game.key && !next,
+    progress: won && game.key && [Object.keys(app.store.best).length, app.keys.length],
+  }, h('div', { class: 'stack' },
+    editor && button('Back to the editor', 'yellow', () => app.editor.back(), { 'data-first': true }),
+    next && button('Next level', 'green', () => playKey(next), { 'data-first': true }),
+    h('div', { class: 'pair' },
+      button(won ? 'Play again' : 'Try again', won ? 'orange' : 'green', restart, { 'data-first': !next && !editor }),
+      editor ? button('Main menu', 'grey', toMenu) : button('Levels', 'blue', () => showLevels(app))),
+    !editor && button('Main menu', 'grey', toMenu)));
   // Only its buttons leave it: a key meant for the game must not skip it.
   ui.open(s, { back: () => {} });
 }
@@ -351,7 +367,8 @@ input.toCell = (x, y) => {
 function applySettings() {
   const s = app.store.settings;
   sound.setVolume(s.volume === undefined ? 0.8 : s.volume);
-  view.calm = s.motion === 'less' || (s.motion !== 'full' && calmer.matches);
+  view.calm = s.motion === 'less';
+  document.body.classList.toggle('calm', view.calm);
   view.all = true;
   cheat();
   input.setKeys(s.keys);
@@ -379,7 +396,6 @@ function wire() {
   addEventListener('keydown', () => sound.wake(), true);
   addEventListener('resize', resize);
   touch.addEventListener && touch.addEventListener('change', resize);
-  calmer.addEventListener && calmer.addEventListener('change', applySettings);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { pause(); sound.rest(); } else { clock.reset(); wake(); }
   });

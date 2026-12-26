@@ -26,7 +26,7 @@ const css = (await transform(String(read('src/style.css')).replace(/url\("assets
 const js = (await build({
   entryPoints: ['src/main.js'], bundle: true, minify: true, write: false, format: 'iife', target: ['chrome80', 'firefox78', 'safari14'],
   define: { FILES: JSON.stringify(files), VERSION: JSON.stringify(version) },
-  banner: { js: '/*! kye-web, Copyright (C) 2026 Geoff Woollams, GPL-3.0-or-later. Based on kye-web by Geoff Woollams, https://github.com/geoffwoollams/kye-web. Based on Kye by Geoff Woollams, https://github.com/geoffwoollams/Kye. See legal/NOTICE.txt */' },
+  banner: { js: '/*! Kye for the web, https://github.com/geoffwoollams/kye-web, Copyright (C) 2026 Geoff Woollams, GPL-3.0-or-later. Based on Kye by Geoff Woollams, https://github.com/geoffwoollams/Kye (the Unity version). See legal/NOTICE.txt */' },
 })).outputFiles[0].text;
 const style = asset('style.css', css), script = asset('main.js', js);
 

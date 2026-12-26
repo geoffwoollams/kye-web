@@ -162,9 +162,14 @@ jobs.push(['a hidden tab stops the game', 'chromium', {}, async ({ open }) => {
 jobs.push(['editor: build, play, link, K64, file', 'chromium', { permissions: ['clipboard-read', 'clipboard-write'], acceptDownloads: true }, async ({ open }) => {
   const page = await open();
   await page.click('[data-go=editor]');
+  // Without diamonds it can be played, and that is said.
   await page.click('#editor >> text=Play');
-  assert.equal(await top(page), 'editor', 'needs a diamond');
-  const b = await page.locator('#editor canvas').first().boundingBox();
+  await until(page, 'game');
+  assert.match(await page.textContent('#note'), /not completed/);
+  await page.keyboard.press('Escape');
+  await page.click('text=Back to the editor');
+  assert.equal(await page.textContent('#editor .count'), '0 diamonds');
+  const b = await page.locator('#editor .area canvas').boundingBox();
   const at = (x, y) => page.mouse.click(b.x + (x + 0.5) * b.width / 30, b.y + (y + 0.5) * b.height / 20);
   await at(9, 9);
   await at(5, 5); // Kye moves
@@ -177,6 +182,7 @@ jobs.push(['editor: build, play, link, K64, file', 'chromium', { permissions: ['
   const rows = await page.evaluate(() => kye.editor.level.rows);
   assert.equal(rows.join('').replace(/[ 5]/g, ''), 'K*');
   assert.equal(rows[5].slice(5, 7), 'K*');
+  assert.equal(await page.textContent('#editor .count'), '1 diamond');
   await page.click('#editor button:text-is("Level")');
   await page.getByLabel('Name').fill('Made <b>here</b>');
   await page.getByLabel('Text at the end').fill('Yes!');
@@ -184,9 +190,26 @@ jobs.push(['editor: build, play, link, K64, file', 'chromium', { permissions: ['
   const link = await page.evaluate(() => navigator.clipboard.readText());
   await page.click('text=Copy as K64');
   const k64 = await page.evaluate(() => navigator.clipboard.readText());
-  const [download] = await Promise.all([page.waitForEvent('download'), page.click('text=Save as .kye')]);
-  assert.equal(download.suggestedFilename(), 'Made bhereb.kye');
-  await page.locator('#level-menu >> text="Save"').click();
+  await page.getByLabel('Time limit').fill('90');
+  await page.locator('#level-menu').getByLabel('Lives').selectOption('1');
+  await page.click('#level-menu >> text="Done"');
+  const save = async what => {
+    await page.click('#editor >> text="Save"');
+    const [d] = await Promise.all([page.waitForEvent('download'), what ? page.click(`text=${what}`) : page.keyboard.press('Enter')]);
+    return d;
+  };
+  const download = await save();
+  assert.equal(download.suggestedFilename(), 'Made bhereb.k64');
+  const old = await save('Save as .kye');
+  assert.equal(old.suggestedFilename(), 'Made bhereb.kye');
+  await page.click('#editor >> text="Save"');
+  await page.click('text=Keep in this browser');
+  await page.click('#editor >> text="New"');
+  assert.equal(await page.textContent('#editor h2'), 'MYLEVEL');
+  await page.click('#editor >> text="Open"');
+  await page.click('text=My levels');
+  await page.click('#mine .level button');
+  assert.deepEqual(await page.evaluate(() => kye.editor.level.options), { time: 90, lives: 1 });
   await page.click('#editor >> text=Play');
   await until(page, 'game');
   await page.keyboard.press('ArrowRight');
@@ -211,12 +234,56 @@ jobs.push(['editor: build, play, link, K64, file', 'chromium', { permissions: ['
   await other.click('text=Main menu');
   await other.click('[data-go=levels]');
   await other.click('text="Open"');
-  const [chooser] = await Promise.all([other.waitForEvent('filechooser'), other.click('text=Choose a .kye file')]);
-  await chooser.setFiles(await download.path());
-  await until(other, 'game');
+  for (const [file, time] of [[download, '01:30'], [old, '']]) {
+    const [chooser] = await Promise.all([other.waitForEvent('filechooser'), other.click('text=Choose a file')]);
+    await chooser.setFiles(await file.path());
+    await until(other, 'game');
+    assert.equal(await other.textContent('#level-name'), 'Made <b>here</b>');
+    assert.equal(await other.isVisible('#time'), !!time);
+    assert.equal(await other.locator('#lives i').count(), time ? 1 : 3);
+    await other.keyboard.press('Escape');
+    await other.click('text=Main menu');
+    await other.click('[data-go=levels]');
+    await other.click('text="Open"');
+  }
   // Nonsense in a link says so.
   const bad = await open('#level=AAAA');
   assert.match(await bad.textContent('#note'), /does not hold a level/);
+}]);
+
+jobs.push(['time limits and lives', 'chromium', {}, async ({ open }) => {
+  const page = await open();
+  const rules = (options, ...lines) => page.evaluate(([rows, options]) => kye.play({ name: 'Rules', hint: '', message: '', rows, options }, 'link'), [board(...lines), options]);
+  const soon = () => page.evaluate(() => { const w = kye.world(); w.elapsed = w.limit - 30; });
+  await rules({ time: 65 }, 'K', '', '*');
+  assert.match(await page.textContent('#time'), /^01:0[45]$/);
+  await soon();
+  await page.waitForFunction(() => document.getElementById('time').classList.contains('low'));
+  await until(page, 'failed');
+  assert.match(await page.textContent('#failed'), /Time ran out!/);
+  await page.keyboard.press('Enter');
+  await until(page, 'game');
+  assert.match(await page.textContent('#time'), /^01:0[45]$/, 'starts again');
+  await rules({ time: 65, survive: true, lives: 0 }, 'K');
+  assert.doesNotMatch(await page.textContent('#note'), /not completed/);
+  assert.equal(await page.textContent('#lives'), '∞');
+  await page.evaluate(() => kye.world().kill());
+  await soon();
+  await until(page, 'complete');
+  assert.match(await page.textContent('#complete'), /You survived!/);
+  await rules({ lives: 1 }, 'K', '', '*');
+  assert.equal(await page.isVisible('#time'), false);
+  await page.evaluate(() => kye.world().kill());
+  await until(page, 'failed');
+}]);
+
+jobs.push(['levels: the outline is whole', 'chromium', {}, async ({ open }) => {
+  const page = await open();
+  await page.click('[data-go=levels]');
+  await page.locator('.level button').first().hover();
+  // Room for 4 + 2 pixels on each side inside of what clips.
+  const room = await page.evaluate(() => { const b = document.querySelector('.level button').getBoundingClientRect(), r = document.querySelector('.level').getBoundingClientRect(), s = document.querySelector('#levels .scroll').getBoundingClientRect(); return [b.left - r.left, b.top - r.top, r.bottom - b.bottom, r.left - s.left]; });
+  assert(room.every((n, i) => n >= (i === 3 ? 0 : 6)), String(room));
 }]);
 
 jobs.push(['two tabs do not undo each other', 'chromium', {}, async ({ open }) => {
@@ -250,7 +317,8 @@ jobs.push(['editor to the menu and on, and the draft', 'chromium', {}, async ({ 
   await page.click('text=Back to the editor');
   await page.keyboard.press('Escape');
   await until(page, 'level-menu');
-  await page.click('#level-menu >> text="Main menu"');
+  await page.keyboard.press('Escape');
+  await page.click('#editor >> text="Back"');
   await until(page, 'menu');
   await page.click('[data-go=play]');
   await until(page, 'game');
@@ -409,7 +477,7 @@ jobs.push(['held keys go on after a restart, R and N', 'chromium', {}, async ({ 
   await until(page, 'editor');
   // The same item again turns it.
   await page.evaluate(() => kye.editor.pick('sliderup'));
-  const b = await page.locator('#editor canvas').first().boundingBox();
+  const b = await page.locator('#editor .area canvas').boundingBox();
   for (const want of 'urdlu') {
     await page.mouse.click(b.x + 5.5 * b.width / 30, b.y + 5.5 * b.height / 20);
     assert.equal(await page.evaluate(() => kye.editor.level.rows[5][5]), want);
@@ -441,7 +509,7 @@ jobs.push(['cheats', 'chromium', {}, async ({ open }) => {
   await page.waitForTimeout(400);
   assert.deepEqual(await page.evaluate(() => [kye.world().lives, kye.world().state]), [3, 'playing'], 'unlimited lives');
   await finishFirst(page);
-  assert.match(await page.textContent('#complete .time'), /not kept/);
+  assert.match(await page.textContent('#complete .time'), /Not kept/);
   assert.deepEqual(await best(page), {});
   // Without the main switch nothing of it counts.
   await page.evaluate(() => { kye.store.change(() => { delete kye.store.settings.cheats; }); kye.applySettings(); });
@@ -464,7 +532,7 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['events and b
   const got = async n => { for (let t = 0; t < 50 && events.length < n; t++) await page.waitForTimeout(50); return events.splice(0).sort((a, b) => a.event.localeCompare(b.event)); };
   let list = await got(3);
   assert.deepEqual(list.map(e => [e.event, e.level]), [['launch', undefined], ['level_complete', 'FIRST'], ['level_started', 'first']]);
-  assert(list.every(e => /^[0-9a-f]{32}$/.test(e.pid) && e.pid === list[0].pid && e.version === '1.0.0'));
+  assert(list.every(e => /^[0-9a-f]{32}$/.test(e.pid) && e.pid === list[0].pid && e.version === '3.1.0016'));
   assert.match(list[0].browser, { chromium: /Chrome \d+/, firefox: /Firefox \d+/, webkit: /Safari \d+/ }[engine]);
   assert(list[0].os && list[0].platform === 'Web' && list[1].time > 0 && !('cheats' in list[1]));
   await page.evaluate(() => { kye.store.change(() => { kye.store.settings.cheats = true; }); kye.playKey('first'); });
@@ -502,7 +570,7 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['events and b
   await until(page, 'help');
   assert.equal(reports[1].message, 'Rrr <b>stuck</b>');
   assert.equal(reports[1].contact, 'me');
-  assert.match(reports[1].details, /Version: 1\.0\.0\nLevel: /);
+  assert.match(reports[1].details, /Version: 3\.1\.0016\nLevel: /);
 }]);
 
 for (const [w, hh, touch] of [[320, 568, true], [390, 844, true], [844, 390, true], [768, 1024, true], [1366, 768, false], [2560, 1440, false], [3840, 2160, false]]) {
@@ -510,7 +578,7 @@ for (const [w, hh, touch] of [[320, 568, true], [390, 844, true], [844, 390, tru
     const page = await open();
     const fits = async what => {
       const bad = await page.evaluate(() => [...document.querySelectorAll('button, canvas, h2, input, select')].filter(e => {
-        if (e.offsetParent === null || e.closest('.scroll, #items')) return false;
+        if (e.offsetParent === null || e.closest('.scroll, #items, .rain')) return false;
         const r = e.getBoundingClientRect();
         return r.width && (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1);
       }).map(e => e.id || e.textContent || e.tagName));
@@ -532,6 +600,18 @@ for (const [w, hh, touch] of [[320, 568, true], [390, 844, true], [844, 390, tru
     assert(share > 0.7, 'the board fills ' + share);
     await page.keyboard.press('Escape');
     await fits('pause');
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => { kye.world().diamonds = 0; });
+    await until(page, 'complete');
+    await page.waitForTimeout(900);
+    await fits('complete');
+    await page.evaluate(() => { kye.playKey('first'); kye.world().fail('You ran out of lives!'); kye.world().state = 'playing'; kye.world().limit = 1; kye.world().running = true; });
+    await until(page, 'failed');
+    await page.waitForTimeout(900);
+    await fits('failed');
+    await page.click('#failed >> text="Main menu"');
+    await page.click('[data-go=editor]');
+    for (const [name, id] of [['Level', 'level-menu'], ['Save', 'save']]) { await page.click(`#editor button:text-is("${name}")`); await fits(id); await page.keyboard.press('Escape'); }
   }]);
 }
 

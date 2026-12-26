@@ -155,7 +155,10 @@ export class World {
     this.thinkers = [];  // the rest of the items that do something, in the order they think
     this.count = 0;
     this.dead = false;
-    this.lives = 3;
+    const { time = 0, survive = false, lives = 3 } = level.options || {};
+    this.lives = this.allLives = lives || Infinity;
+    this.limit = time * STEPS_PER_SECOND; // 0: none
+    this.survive = survive;
     this.elapsed = 0;
     this.follow = false;
     this.ghost = null;
@@ -695,6 +698,9 @@ export class World {
     return [(cell / HEIGHT | 0) - item.x, cell % HEIGHT - item.y];
   }
 
+  // Seconds left, if there is a limit.
+  get left() { return Math.ceil((this.limit - this.elapsed) / STEPS_PER_SECOND); }
+
   // ---- One step ------------------------------------------------------------------------------------------------
 
   step(input) {
@@ -714,6 +720,13 @@ export class World {
       this.running = false;
       this.state = 'complete';
       this.events.push(['complete']);
+    } else if (this.limit && this.running && this.elapsed >= this.limit) {
+      if (this.survive) {
+        this.running = false;
+        this.state = 'complete';
+        this.reason = 'You survived!';
+        this.events.push(['complete']);
+      } else this.fail('Time ran out!');
     }
     this.clear();
   }

@@ -12,21 +12,21 @@ const PROVIDERS = [
         'authorize' => 'https://accounts.google.com/o/oauth2/v2/auth',
         'token' => 'https://oauth2.googleapis.com/token',
         'keys' => 'https://www.googleapis.com/oauth2/v3/certs',
-        'scope' => 'openid profile',
+        'scope' => 'openid profile email',
         'extra' => ['prompt' => 'select_account'],
     ],
     'microsoft' => [
         'authorize' => 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
         'token' => 'https://login.microsoftonline.com/common/oauth2/v2.0/token',
         'keys' => 'https://login.microsoftonline.com/common/discovery/v2.0/keys',
-        'scope' => 'openid profile',
+        'scope' => 'openid profile email',
         'extra' => ['prompt' => 'select_account', 'response_mode' => 'query'],
     ],
     'discord' => [
         'authorize' => 'https://discord.com/oauth2/authorize',
         'token' => 'https://discord.com/api/oauth2/token',
         'user' => 'https://discord.com/api/v10/users/@me',
-        'scope' => 'identify',
+        'scope' => 'identify email',
         'extra' => [],
     ],
 ];
@@ -119,7 +119,7 @@ function fetch_json(string $url, ?array $form = null, array $headers = []): arra
     return $data;
 }
 
-/** Exchanges the code and gives [subject, name] of who signed in. */
+/** Exchanges the code and gives [subject, name, email] of who signed in. */
 function who_signed_in(string $id, string $code, string $verifier, string $nonce): array
 {
     $provider = provider($id);
@@ -139,10 +139,12 @@ function who_signed_in(string $id, string $code, string $verifier, string $nonce
         $user = fetch_json($provider['user'], null, ['Authorization: Bearer ' . $access]);
         $subject = $user['id'] ?? null;
         $name = $user['global_name'] ?? $user['username'] ?? null;
+        $email = $user['email'] ?? null;
     } else {
         $claims = id_token_claims($id, $tokens['id_token'] ?? null, $nonce);
         $subject = $claims['sub'] ?? null;
         $name = $claims['name'] ?? null;
+        $email = $claims['email'] ?? null;
     }
     if (!is_string($subject) || !preg_match('/^[\x21-\x7e]{1,200}$/D', $subject)) {
         throw new SignInFailed('subject');
@@ -151,7 +153,13 @@ function who_signed_in(string $id, string $code, string $verifier, string $nonce
         // A subject is only unique together with its issuer, and here each tenant is one.
         $subject = strtolower($claims['tid']) . '.' . $subject;
     }
-    return [$subject, clean_name($name)];
+    return [$subject, clean_name($name), clean_email($email)];
+}
+
+/** Only shown to the player as how to reach them; it says nothing about who they are. */
+function clean_email(mixed $email): string
+{
+    return is_string($email) && strlen($email) <= 254 && filter_var($email, FILTER_VALIDATE_EMAIL) !== false ? $email : '';
 }
 
 function clean_name(mixed $name): string
@@ -301,25 +309,25 @@ function jwk_to_pem(array $key): string
 }
 
 /** The player this identity belongs to, made when there is none yet. */
-function sign_in(string $provider, string $subject, string $name): int
+function sign_in(string $provider, string $subject, string $name, string $email): int
 {
-    return transaction(static function () use ($provider, $subject, $name): int {
+    return transaction(static function () use ($provider, $subject, $name, $email): int {
         $known = row('SELECT user_id FROM identities WHERE provider = ? AND subject = ?', [$provider, $subject]);
         if ($known !== null) {
-            query('UPDATE identities SET name = ? WHERE provider = ? AND subject = ?', [$name, $provider, $subject]);
+            query('UPDATE identities SET name = ?, email = ? WHERE provider = ? AND subject = ?', [$name, $email, $provider, $subject]);
             return $known['user_id'];
         }
         query('INSERT INTO users (created_at) VALUES (?)', [time()]);
         $userId = (int) db()->lastInsertId();
-        add_identity($userId, $provider, $subject, $name);
+        add_identity($userId, $provider, $subject, $name, $email);
         return $userId;
     });
 }
 
 /** Adds an identity to a player: ok, taken (it is another player's) or failed (there is one of this provider already). */
-function link_identity(int $userId, string $provider, string $subject, string $name): string
+function link_identity(int $userId, string $provider, string $subject, string $name, string $email): string
 {
-    return transaction(static function () use ($userId, $provider, $subject, $name): string {
+    return transaction(static function () use ($userId, $provider, $subject, $name, $email): string {
         lock_user($userId);
         $known = row('SELECT user_id FROM identities WHERE provider = ? AND subject = ?', [$provider, $subject]);
         if ($known !== null) {
@@ -328,15 +336,15 @@ function link_identity(int $userId, string $provider, string $subject, string $n
         if (in_array($provider, array_column(identities($userId), 'provider'), true)) {
             return 'failed';
         }
-        add_identity($userId, $provider, $subject, $name);
+        add_identity($userId, $provider, $subject, $name, $email);
         return 'ok';
     });
 }
 
-function add_identity(int $userId, string $provider, string $subject, string $name): void
+function add_identity(int $userId, string $provider, string $subject, string $name, string $email): void
 {
     query(
-        'INSERT INTO identities (provider, subject, user_id, name, created_at) VALUES (?, ?, ?, ?, ?)',
-        [$provider, $subject, $userId, $name, time()],
+        'INSERT INTO identities (provider, subject, user_id, name, email, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        [$provider, $subject, $userId, $name, $email, time()],
     );
 }

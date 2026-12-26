@@ -53,6 +53,9 @@ $names = [
 foreach ($names as $i => [$in, $out]) {
     $check("display name $i", clean_name($in) === $out);
 }
+foreach ([[null, ''], [['x'], ''], ['a@example.com', 'a@example.com'], ["a@example.com\nx", ''], ['no address', ''], [str_repeat('a', 260) . '@example.com', '']] as $i => [$in, $out]) {
+    $check("email address $i", clean_email($in) === $out);
+}
 foreach (['10.1.2.3' => '0a010203', '::ffff:10.1.2.3' => '0a010203', '2001:db8:1:2:3:4:5:6' => '20010db800010002', 'x' => 'unknown'] as $ip => $out) {
     $_SERVER['REMOTE_ADDR'] = $ip;
     $check('address ' . json_encode($ip), client_address() === $out);

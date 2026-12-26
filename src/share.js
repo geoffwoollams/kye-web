@@ -1,4 +1,4 @@
-import { parseLevel, levelText, WIDTH, HEIGHT } from './engine/level.js';
+import { parseLevel, levelText, cleanOptions, readOptions, withOptions, WIDTH, HEIGHT } from './engine/level.js';
 import { BY_CODE, isWallCode } from './engine/items.js';
 import { encode, decode } from './progress.js';
 
@@ -26,12 +26,14 @@ export function clean(level) {
     }
     rows.push(row);
   }
-  return { name: line(level.name), hint: line(level.hint), message: line(level.message), rows };
+  return { name: line(level.name), hint: line(level.hint), message: line(level.message), rows, ...withOptions(cleanOptions(level.options)) };
 }
 
-// The part of a link after #level=: the texts, then the board with repeats as (128 + times, item).
+// The part of a link after #level=: 1, the texts, then the board with repeats as (128 + times, item).
+// With options it begins with 2, and they are one more line of text.
 export function toLink(level) {
-  const bytes = [1, ...toBytes(level.name + '\n' + level.hint + '\n' + level.message + '\n')], board = level.rows.join('');
+  const { options } = level;
+  const bytes = [options ? 2 : 1, ...toBytes([level.name, level.hint, level.message, ...(options ? [JSON.stringify(options)] : []), ''].join('\n'))], board = level.rows.join('');
   for (let i = 0; i < board.length;) {
     let n = 1;
     while (n < 127 && board[i + n] === board[i]) n++;
@@ -45,10 +47,10 @@ export function toLink(level) {
 export function fromLink(text) {
   if (text.length > 8000) return null;
   const bytes = decode(text);
-  if (!bytes || bytes[0] !== 1) return null;
+  if (!bytes || (bytes[0] !== 1 && bytes[0] !== 2)) return null;
   let at = 1;
   const lines = [];
-  while (lines.length < 3) {
+  while (lines.length < 2 + bytes[0]) {
     const end = bytes.indexOf(10, at);
     if (end < 0) return null;
     lines.push(fromBytes(bytes.slice(at, end)));
@@ -63,7 +65,7 @@ export function fromLink(text) {
   if (board.length !== WIDTH * HEIGHT) return null;
   const rows = [];
   for (let y = 0; y < HEIGHT; y++) rows.push(board.slice(y * WIDTH, y * WIDTH + WIDTH));
-  return clean({ name: lines[0], hint: lines[1], message: lines[2], rows });
+  return clean({ name: lines[0], hint: lines[1], message: lines[2], rows, options: readOptions(lines[3]) });
 }
 
 export const toK64 = level => 'K64_' + btoa(String.fromCharCode(...toBytes(levelText(level)))) + '_K64';
@@ -77,9 +79,11 @@ export function fromK64(text) {
   } catch (e) { return null; }
 }
 
-// A .kye file: the number of levels, then 23 lines for each.
+// A .k64 file is K64 text, one or more. A .kye file: the number of levels, then 23 lines for each.
 export function fromFile(bytes) {
-  const lines = fromBytes(bytes).replace(/^\ufeff/, '').split(/\r\n|\r|\n/);
+  const text = fromBytes(bytes), k64 = text.match(/K64_[A-Za-z0-9+/=\s]{1,20000}_K64/g);
+  if (k64) return k64.slice(0, 2000).map(fromK64).filter(l => l);
+  const lines = text.replace(/^\ufeff/, '').split(/\r\n|\r|\n/);
   const count = parseInt(lines[0], 10);
   if (!(count > 0) || lines.length < 24) return [];
   const levels = [];
@@ -87,4 +91,4 @@ export function fromFile(bytes) {
   return levels;
 }
 
-export const toFile = levels => [levels.length, ...levels.map(l => levelText(l).replace(/\n$/, ''))].join('\n').replace(/\n/g, '\r\n') + '\r\n';
+export const toFile = levels => [levels.length, ...levels.map(l => levelText({ ...l, options: null }).replace(/\n$/, ''))].join('\n').replace(/\n/g, '\r\n') + '\r\n';

@@ -58,8 +58,8 @@ export function pickFile(accept) {
   });
 }
 
-// A .kye file or K64 text from somewhere else. then: what happens with the level that was chosen.
-export function openAny(app, then = level => app.play(level, 'link')) {
+// A .k64 or .kye file or K64 text from somewhere else. then: what happens with the level that was chosen. more: another button.
+export function openAny(app, then = level => app.play(level, 'link'), more) {
   const text = h('input', { type: 'text', placeholder: 'K64_…_K64', autocomplete: 'off', spellcheck: false });
   const go = levels => {
     if (!levels.length) return ui.note('No level was found in it.');
@@ -77,10 +77,10 @@ export function openAny(app, then = level => app.play(level, 'link')) {
         const m = /#level=([\w-]+)/.exec(text.value), level = m ? share.fromLink(m[1]) : share.fromK64(text.value);
         go(level ? [level] : []);
       }),
-      button('Choose a .kye file', 'yellow', async () => {
-        const f = await pickFile('.kye,text/plain');
+      button('Choose a file', 'yellow', async () => {
+        const f = await pickFile('.k64,.kye,text/plain,application/octet-stream');
         if (f) go(f.size > 5e6 ? [] : share.fromFile(new Uint8Array(await f.arrayBuffer())));
-      }, { 'data-first': true }),
+      }, { 'data-first': true }), more,
       button('Cancel', 'grey', ui.close)))), { over: true });
 }
 
@@ -151,7 +151,7 @@ export function showSettings(app) {
   const body = h('div', { class: 'inner' },
     row('Sound', '', h('input', { type: 'range', min: 0, max: 100, step: 5, value: Math.round((s.volume === undefined ? 0.8 : s.volume) * 100), oninput: e => { set('volume', e.target.value / 100); sound.wake(); sound.play('diamond'); } })),
     row('Buttons on the screen', 'Swiping always works too.', choose('pad', s.pad || 'touch', [['touch', 'On touch screens'], ['always', 'Always'], ['never', 'Never']])),
-    row('Movement', 'Fewer effects and nothing that spins or flips.', choose('motion', s.motion || 'system', [['system', 'Like this device'], ['full', 'All'], ['less', 'Less']])),
+    row('Movement', 'Fewer effects and nothing that spins or flips.', choose('motion', s.motion === 'less' ? 'less' : 'full', [['full', 'All'], ['less', 'Less']])),
     h('div', { class: 'buttons' },
       full,
       install && button('Install the game', 'green', () => { install.prompt(); install = null; })),
@@ -202,14 +202,14 @@ const HELP = [
 export function showHelp(app) {
   const link = (text, href) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
   const body = h('div', { class: 'inner' },
-    h('p', {}, 'Collect every diamond. Monsters catch Kye when they are next to it, and there are three lives. A finished level opens the next one.'),
+    h('p', {}, 'Collect every diamond. Monsters catch Kye when they are next to it, and there are three lives, unless the level says otherwise. A finished level opens the next one.'),
     h('h3', {}, 'Controls'),
     h('p', {}, 'Keyboard: arrow keys, WASD or the number pad. R restarts, N and P go to the next and the previous level, Esc opens the menu.'),
     h('p', {}, 'Mouse: a click is one step that way. The right button makes Kye follow the pointer, or stop.'),
     h('p', {}, 'Touch: swipe and hold to keep moving, change direction without lifting the finger, tap for one step, or use the buttons on the screen.'),
     h('p', {}, 'Controller: the stick or the direction pad. Start opens the menu, Y restarts.'),
     h('p', {}, 'Main menu: R plays a random level.'),
-    h('p', {}, 'Editor: P plays the level, K copies it as text, Esc opens the menu. Page Up, Page Down, Tab, the mouse wheel or the shoulder buttons change the item. The right button removes an item, and putting the same item again turns it.'),
+    h('p', {}, 'Editor: P plays the level, K copies it as text, Esc opens the level\'s texts and rules: a time limit, which Kye has to beat or to survive, and the number of lives. Page Up, Page Down, Tab, the mouse wheel or the shoulder buttons change the item. The right button removes an item, and putting the same item again turns it.'),
     h('h3', {}, 'Things'),
     HELP.map(([name, title, text]) => {
       const c = h('canvas', { 'aria-hidden': 'true' });
@@ -220,9 +220,9 @@ export function showHelp(app) {
     h('h3', {}, 'About'),
     h('p', {}, 'Kye was created by Colin Garbutt in 1992. The levels are by Colin Garbutt and the players who have made and shared them since; their names are in the levels.'),
     app.account.events && h('p', {}, 'The game tells this site when it is started and when a level is started, restarted, finished (with the time) or lost, and whether cheats are on, together with a random number for this browser and the kind of browser and system.'),
-    h('p', {}, `Kye for the web ${VERSION}. Copyright (C) 2026 Geoff Woollams. This program comes with absolutely no warranty. It is free software under the GNU General Public License, version 3 or later, and you are welcome to share it under its conditions: `, link('licence', 'legal/LICENSE.txt'), ', ', link('notice', 'legal/NOTICE.txt'), ', ', link('parts by others', 'legal/THIRD-PARTY.txt'), ', ', link('source code', 'https://github.com/geoffwoollams/kye-web'), '.'),
-    h('p', {}, 'Based on Kye by Geoff Woollams, https://github.com/geoffwoollams/Kye'),
-    h('p', {}, 'Based on kye-web by Geoff Woollams, https://github.com/geoffwoollams/kye-web'));
+    h('p', {}, `Kye for the web ${VERSION}. Copyright (C) 2026 Geoff Woollams. This program comes with absolutely no warranty. It is free software under the GNU General Public License, version 3 or later, and you are welcome to share it under its conditions: `, link('licence', 'legal/LICENSE.txt'), ', ', link('notice', 'legal/NOTICE.txt'), ', ', link('parts by others', 'legal/THIRD-PARTY.txt'), '.'),
+    h('p', {}, 'Source code of this web version: ', link('https://github.com/geoffwoollams/kye-web', 'https://github.com/geoffwoollams/kye-web')),
+    h('p', {}, 'Based on Kye by Geoff Woollams, ', link('https://github.com/geoffwoollams/Kye', 'https://github.com/geoffwoollams/Kye'), ' (the Unity version)'));
   ui.open(ui.screen('help', 'Help', {}, h('div', { class: 'scroll', tabindex: 0 }, body)));
 }
 
@@ -233,15 +233,15 @@ let unsent = ''; // what was written and not sent yet
 export function showReport(app) {
   const world = app.world(), game = app.game(), { os, browser } = machine(), { settings } = app.store;
   const cheats = settings.cheats ? ['unlock', 'lives', 'god'].filter(c => settings[c]).join(', ') || 'none of them' : 'off';
-  const details = [`Version: ${VERSION}`, `Level: ${game.level.name}${game.key ? '' : ' (not built in)'}`, `State: ${world.state}, ${world.lives} lives, ${world.diamonds} diamonds, Kye at ${world.kye.x}, ${world.kye.y}, step ${world.elapsed}`,
+  const details = [`Version: ${VERSION}`, `Level: ${game.level.name}${game.key ? '' : ' (not built in)'}${game.level.options ? ' ' + JSON.stringify(game.level.options) : ''}`, `State: ${world.state}, ${world.lives} lives, ${world.diamonds} diamonds, Kye at ${world.kye.x}, ${world.kye.y}, step ${world.elapsed}`,
     `Cheats: ${cheats}`, `Browser: ${browser}, ${os}`, `Window: ${innerWidth} x ${innerHeight}, ratio ${Math.round(devicePixelRatio * 100) / 100}${input(app)}`].join('\n');
   const text = h('textarea', { maxLength: 4000, rows: 6, value: unsent, oninput: () => { unsent = text.value; } });
-  const contact = h('input', { type: 'text', maxLength: 200, autocomplete: 'off' }), along = h('input', { type: 'checkbox', checked: true });
+  const contact = h('input', { type: 'text', maxLength: 200, autocomplete: 'email', value: (app.account.user && app.account.user.contact) || '' });
   const send = button('Send', 'green', async () => {
     if (!text.value.trim()) { ui.note('Write what went wrong first.'); text.focus(); return; }
     send.disabled = true;
     try {
-      await app.account.complain({ message: text.value, contact: contact.value, details: along.checked ? details : '' });
+      await app.account.complain({ message: text.value, contact: contact.value, details });
       unsent = '';
       if (ui.current() && ui.current().element === s) ui.close();
       ui.note('Thank you. The report was sent.');
@@ -253,7 +253,7 @@ export function showReport(app) {
   const s = ui.screen('report', 'Report a bug', {}, h('div', { class: 'scroll' }, h('div', { class: 'inner' },
     h('label', { class: 'field' }, 'What went wrong, and what did you do before?', text),
     h('label', { class: 'field' }, 'How to reach you, if you like an answer', contact),
-    h('label', { class: 'row' }, h('span', {}, 'Send these details too', h('small', { class: 'lines' }, details)), along),
+    h('p', { class: 'soft' }, 'These details are sent with it:'), h('p', { class: 'soft lines' }, details),
     h('div', { class: 'buttons' }, send))));
   ui.open(s, { first: text });
 }
@@ -276,7 +276,7 @@ export function showAccount(app) {
     if (!user) {
       parts.push(h('p', {}, 'Sign in to keep your progress in an account and continue on another device. What you have finished here is added to it.'),
         h('div', { class: 'stack' }, providers.map((p, n) => button('Sign in with ' + NAMES[p], ['blue', 'yellow', 'purple'][n], () => account.signIn(p), { 'data-first': n === 0 }))),
-        h('p', { class: 'soft' }, 'Kept are your name and number there, your best times and the last level. Your email address is not asked for.'));
+        h('p', { class: 'soft' }, 'Kept are your name, number and email address there, your best times and the last level. The email address is only used to fill in how to reach you in a bug report.'));
     } else {
       parts.push(h('p', {}, `Signed in as ${user.name}. ${Object.keys(store.best).length} of ${store.keys.length} levels finished.`),
         h('div', { class: 'buttons' }, button('Save now', 'green', () => tried(() => account.sync(), 'Everything is saved.')), button('Sign out', 'grey', () => tried(() => account.signOut(false), 'Signed out. Your progress is in your account.')),

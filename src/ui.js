@@ -116,7 +116,7 @@ export function steer(way) {
     const side = across ? Math.max(0, Math.abs(r.top + r.height / 2 - ay) - (r.height + a.height) / 2) : Math.max(0, Math.max(r.left - a.right, a.left - r.right));
     const middle = Math.abs(across ? r.top + r.height / 2 - ay : r.left + r.width / 2 - ax);
     const far = along + side * 4 + middle * 0.1;
-    if (far < least) { least = far; best = e; }
+    if (far < least - 0.5) { least = far; best = e; } // of two that are equally near, the first
   }
   // Text without a button nearby is scrolled.
   const page = top.element.querySelector('.scroll');

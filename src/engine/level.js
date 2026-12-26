@@ -1,13 +1,40 @@
 export const WIDTH = 30, HEIGHT = 20;
 
-// Level text: name, hint, message, then 20 rows of 30 characters, top row first.
+// Level text: name, hint, message, then 20 rows of 30 characters, top row first. A line of JSON can follow with what is
+// different from an ordinary level: time (seconds), survive (true: Kye wins when the time is over), lives (1, or 0 for
+// any number). Kye for Unity doesn't read that line.
+export const LONGEST_TIME = 5999;
+
+export function cleanOptions(o) {
+  const out = {};
+  if (o && typeof o === 'object') {
+    const time = typeof o.time === 'number' ? Math.floor(o.time) : 0;
+    if (time >= 1 && time <= LONGEST_TIME) {
+      out.time = time;
+      if (o.survive === true) out.survive = true;
+    }
+    if (o.lives === 0 || o.lives === 1) out.lives = o.lives;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+export function readOptions(line) {
+  if (!/^\s*\{/.test(line || '') || line.length > 1000) return null;
+  try { return cleanOptions(JSON.parse(line)); } catch (e) { return null; }
+}
+
 export function parseLevel(text) {
   const lines = text.split(/\r\n|\r|\n/);
   const rows = [];
   for (let y = 0; y < HEIGHT; y++) rows.push((lines[3 + y] || '').slice(0, WIDTH).padEnd(WIDTH));
-  return { name: (lines[0] || '').trim(), hint: (lines[1] || '').trim(), message: (lines[2] || '').trim(), rows };
+  return { name: (lines[0] || '').trim(), hint: (lines[1] || '').trim(), message: (lines[2] || '').trim(), rows, ...withOptions(readOptions(lines[3 + HEIGHT])) };
 }
 
-export const levelText = l => [l.name, l.hint, l.message, ...l.rows].join('\n') + '\n';
+export const withOptions = options => (options ? { options } : {});
+
+export const levelText = l => [l.name, l.hint, l.message, ...l.rows, ...(l.options ? [JSON.stringify(l.options)] : [])].join('\n') + '\n';
+
+// Whether it can be completed at all.
+export const canBeWon = l => countDiamonds(l) > 0 || !!(l.options && l.options.survive);
 
 export const countDiamonds = l => l.rows.join('').split('*').length - 1;

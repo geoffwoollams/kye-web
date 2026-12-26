@@ -1,4 +1,4 @@
-import { World } from './engine/world.js';
+import { World, STEPS_PER_SECOND } from './engine/world.js';
 import { Keys } from './engine/keys.js';
 import { WIDTH, HEIGHT, parseLevel, canBeWon, optionTexts } from './engine/level.js';
 import { View, drawIcon } from './view/view.js';
@@ -261,7 +261,8 @@ function bar(force) {
   if (force) {
     const all = world.allLives;
     fill($('lives'), ...Array.from({ length: all === Infinity ? 1 : all }, () => h('i', {})), ...(all === Infinity ? [h('b', {}, '∞')] : []));
-    $('time').hidden = !world.limit;
+    $('time').classList.toggle('up', !world.limit);
+    $('time').setAttribute('aria-label', world.limit ? 'Time left' : 'Time');
     $('moves').hidden = !world.maxMoves;
   }
   if (force || shown.lives !== world.lives) {
@@ -269,10 +270,12 @@ function bar(force) {
     [...$('lives').querySelectorAll('i')].forEach((e, n) => e.classList.toggle('lost', n >= world.lives));
     $('lives').setAttribute('aria-label', world.lives === Infinity ? 'Unlimited lives' : world.lives + (world.lives === 1 ? ' life' : ' lives'));
   }
-  if (world.limit && (force || shown.left !== world.left)) {
-    shown.left = world.left;
-    $('time').textContent = ui.time(world.left * 1000);
-    $('time').classList.toggle('low', world.left <= 10);
+  // What is left of a limit, or else how long it has been.
+  const seconds = world.limit ? world.left : Math.floor(world.elapsed / STEPS_PER_SECOND);
+  if (force || shown.seconds !== seconds) {
+    shown.seconds = seconds;
+    $('time').textContent = ui.time(seconds * 1000);
+    $('time').classList.toggle('low', !!world.limit && seconds <= 10);
   }
   if (world.maxMoves && (force || shown.moves !== world.moves)) {
     shown.moves = world.moves;

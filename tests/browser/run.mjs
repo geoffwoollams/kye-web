@@ -246,7 +246,7 @@ jobs.push(['editor: build, play, link, K64, file', 'chromium', { permissions: ['
     await chooser.setFiles(await file.path());
     await until(other, 'game');
     assert.equal(await other.textContent('#level-name'), 'Made <b>here</b>');
-    assert.equal(await other.isVisible('#time'), !!time);
+    assert.match(await other.textContent('#time'), time ? /^01:(30|29)$/ : /^00:0\d$/);
     assert.equal(await other.locator('#lives i').count(), time ? 1 : 3);
     await other.keyboard.press('Escape');
     await other.click('text=Main menu');
@@ -279,7 +279,10 @@ jobs.push(['time limits and lives', 'chromium', {}, async ({ open }) => {
   await until(page, 'complete');
   assert.match(await page.textContent('#complete'), /You survived!/);
   await rules({ lives: 1 }, 'K', '', '*');
-  assert.equal(await page.isVisible('#time'), false);
+  assert.match(await page.textContent('#time'), /^00:0[01]$/, 'goes up without a limit');
+  await page.evaluate(() => { kye.world().elapsed = 61 * 60 - 20; });
+  await page.waitForFunction(() => document.getElementById('time').textContent === '01:01');
+  assert.equal(await page.getAttribute('#time', 'class'), 'up');
   await page.evaluate(() => kye.world().kill());
   await until(page, 'failed');
 }]);

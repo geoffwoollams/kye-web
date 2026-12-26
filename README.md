@@ -30,7 +30,7 @@ In the editor, P plays the level and Esc opens its texts and rules. New, Open an
 
 ## Your data
 
-Without signing in, everything stays in your browser. With an account the server keeps your name, number and email address at Google, Microsoft or Discord, your best times and the last level; the email address only fills in how to reach you in a bug report; you can download or delete all of it in the game. A site can also switch on an event log: then the game reports when it is started and when a level is started, restarted, finished (with the time) or lost, and whether cheats are on, with a random number for the browser and the kind of browser and system.
+Without signing in, everything is kept in your browser. Your best times are also in a cookie, which the browser sends along to the site; the server does not store it. With an account the server keeps your name, number and email address at Google, Microsoft or Discord, your best times and the last level; the email address only fills in how to reach you in a bug report; you can download or delete all of it in the game. A site can also switch on an event log: then the game reports when it is started and when a level is started, restarted, finished (with the time) or lost (with the reason), whether it was chosen at random, and whether cheats are on, with a random number for the browser and the kind of browser and system.
 
 A bug can be reported in the settings or the help. The server keeps what you write, how to reach you if you fill that in, and the details about the game and the browser that are shown below it.
 

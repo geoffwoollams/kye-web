@@ -9,7 +9,6 @@ require __DIR__ . '/lib/app.php';
 run('POST', static function (): void {
     need_own_page();
     rate_limit('report', client_address(), 10, 3600);
-    rate_limit('report', 'everyone', 500, 86400);
     clean_up();
 
     $body = body();
@@ -32,6 +31,8 @@ run('POST', static function (): void {
     if ($message === '') {
         throw new Fail(400, 'empty');
     }
+    // Only what would be kept counts here.
+    rate_limit('report', 'everyone', 500, 86400);
     query('INSERT INTO bug_reports (created_at, message, contact, details) VALUES (?, ?, ?, ?)', [time(), $message, $contact, $details]);
     send(200, ['ok' => true]);
 });

@@ -219,7 +219,7 @@ export function showHelp(app) {
     h('h3', {}, 'Something wrong?'), button('Report a bug', 'yellow', () => showReport(app)),
     h('h3', {}, 'About'),
     h('p', {}, 'Kye was created by Colin Garbutt in 1992. The levels are by Colin Garbutt and the players who have made and shared them since; their names are in the levels.'),
-    app.account.events && h('p', {}, 'The game tells this site when it is started and when a level is started, restarted, finished (with the time) or lost, and whether cheats are on, together with a random number for this browser and the kind of browser and system.'),
+    app.account.events && h('p', {}, 'The game tells this site when it is started and when a level is started, restarted, finished (with the time) or lost (with the reason), whether it was chosen at random, and whether cheats are on, together with a random number for this browser and the kind of browser and system.'),
     h('p', {}, `Kye for the web ${VERSION}. Copyright (C) 2026 Geoff Woollams. This program comes with absolutely no warranty. It is free software under the GNU General Public License, version 3 or later, and you are welcome to share it under its conditions: `, link('licence', 'legal/LICENSE.txt'), ', ', link('notice', 'legal/NOTICE.txt'), ', ', link('parts by others', 'legal/THIRD-PARTY.txt'), '.'),
     h('p', {}, 'Source code of this web version: ', link('https://github.com/geoffwoollams/kye-web', 'https://github.com/geoffwoollams/kye-web')),
     h('p', {}, 'Based on Kye by Geoff Woollams, ', link('https://github.com/geoffwoollams/Kye', 'https://github.com/geoffwoollams/Kye'), ' (the Unity version)'));

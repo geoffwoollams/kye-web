@@ -394,8 +394,9 @@ jobs.push(['mouse: step and follow', 'chromium', {}, async ({ open }) => {
   await page.waitForTimeout(100);
   assert.deepEqual(await page.evaluate(() => [kye.world().kye.x, kye.world().kye.y]), [2, 16]);
   await page.mouse.click(...spot(9, 12), { button: 'right' });
-  await page.waitForTimeout(1500);
-  assert.deepEqual(await page.evaluate(() => [kye.world().kye.x, kye.world().kye.y]), [9, 12]);
+  await page.waitForFunction(() => kye.world().kye.x === 9 && kye.world().kye.y === 12);
+  await page.waitForTimeout(300);
+  assert.deepEqual(await page.evaluate(() => [kye.world().kye.x, kye.world().kye.y]), [9, 12], 'stays there');
 }]);
 
 // What was played or drawn, counted from the outside.

@@ -77,7 +77,7 @@ async function prepare() {
   input.attachPad($('pad'));
   wire();
   if (!app.store.imported) await importOld();
-  load(latest());
+  load(app.store.highest);
   applySettings();
 }
 
@@ -124,19 +124,13 @@ function accountChanged() {
   b.hidden = !account.reached || !(account.user || account.providers.length);
   b.textContent = account.user ? account.user.name : 'Sign in to save your progress';
   // Another device may have been further.
-  if (!played && !game.from && latest() !== game.key) load(latest());
+  if (!played && !game.from && app.store.highest !== game.key) load(app.store.highest);
   if (app.onAccount) app.onAccount();
 }
 
 // ---- Levels -------------------------------------------------------------------------------------------------------
 
 const levelOf = key => parseLevel(app.levels[key]);
-
-// Where to go on: the last level that was played, or the first open one that isn't finished.
-function latest() {
-  const { last, best } = app.store;
-  return last && app.store.unlocked(last.key) ? last.key : app.keys.find(k => app.store.unlocked(k) && !best[k]) || app.keys[0];
-}
 
 function load(key) { start({ key, level: levelOf(key), from: '' }); }
 
@@ -243,7 +237,7 @@ function go(step) {
 }
 
 const ACTIONS = {
-  play: () => playKey(app.store.unlocked(game.key) ? game.key : latest()),
+  play: () => playKey(app.store.highest),
   random() { // from the pause menu
     const open = app.keys.filter(k => app.store.unlocked(k)), key = open[Math.floor(Math.random() * open.length)];
     app.account.report('random_level', { level: key });
@@ -326,8 +320,7 @@ function stop() {
 
 function toMenu() {
   ui.closeAll();
-  if (game.from) load(latest());
-  else if (world.state !== 'playing') start(game);
+  load(app.store.highest);
   ui.open($('menu'), { back: () => {} });
 }
 

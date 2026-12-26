@@ -76,7 +76,7 @@ async function all(kind) {
   assert.deepEqual(await a.best(), both);
   assert.deepEqual(await b.best(), both);
   await a.reload();
-  assert.equal(await a.page.textContent('#level-name'), await b.page.evaluate(k => kye.levelOf(k).name, keys[3]), 'goes on where the other device was');
+  assert.equal(await a.page.textContent('#level-name'), await b.page.evaluate(k => kye.levelOf(k).name, keys[5]), 'goes on after the highest level of both devices');
 
   // The screen: a second way to sign in, one that is taken, signing out.
   await a.page.click('#account-button');
@@ -127,7 +127,7 @@ async function all(kind) {
   const e = await device(browser, name + ' E');
   await e.open();
   await e.signIn('google', tag);
-  await e.page.waitForFunction(k => kye.levelOf(k).name === document.getElementById('level-name').textContent, keys[5]);
+  await e.page.waitForFunction(k => kye.levelOf(k).name === document.getElementById('level-name').textContent, keys[6]);
 
   // A bug report reaches the server.
   await e.page.click('[data-go=settings]');

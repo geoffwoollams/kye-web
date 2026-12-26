@@ -410,6 +410,24 @@ jobs.push(['levels: the outline is whole', 'chromium', {}, async ({ open }) => {
   assert(room.every((n, i) => n >= (i === 3 ? 0 : 6)), String(room));
 }]);
 
+jobs.push(['starts at the highest open level', 'chromium', {}, async ({ open }) => {
+  const page = await open(), at = () => page.evaluate(() => kye.game().key), keys = await page.evaluate(() => kye.keys);
+  const start = async () => { await page.reload(); await page.waitForFunction(() => window.kye && kye.game()); return at(); };
+  assert.equal(await at(), keys[0]);
+  await finishFirst(page);
+  await page.click('text=Main menu');
+  assert.equal(await at(), keys[1], 'the menu after a finished level');
+  await page.evaluate(k => kye.store.finish(k, 5000), keys[1]);
+  await page.evaluate(k => kye.playKey(k), keys[0]);
+  assert.equal(await start(), keys[2], 'not the last one played');
+  await page.click('[data-go=play]');
+  assert.equal(await at(), keys[2]);
+  await page.evaluate(() => kye.store.change(() => Object.assign(kye.store.settings, { cheats: true, unlock: true })));
+  assert.equal(await start(), keys[2], 'cheats do not count');
+  await page.evaluate(k => kye.store.finish(k, 5000), keys[keys.length - 1]);
+  assert.equal(await start(), keys[keys.length - 1], 'nothing after the last one');
+}]);
+
 jobs.push(['two tabs do not undo each other', 'chromium', {}, async ({ open }) => {
   const a = await open(), b = await open();
   await finishFirst(a);

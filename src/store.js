@@ -109,6 +109,11 @@ export class Store {
     return n === 0 || (n > 0 && (!!this.best[key] || !!this.best[this.keys[n - 1]]));
   }
 
+  // The highest level that finishing levels has opened. The game starts there, whatever the cheats open.
+  get highest() {
+    return this.keys[Math.min(this.keys.reduce((open, k, n) => (this.best[k] ? n + 1 : open), 0), this.keys.length - 1)];
+  }
+
   // Leaves the settings and the player's own levels.
   clear() {
     this.refresh();

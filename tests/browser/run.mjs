@@ -420,6 +420,10 @@ jobs.push(['starts at the highest open level', 'chromium', {}, async ({ open }) 
   await page.evaluate(k => kye.store.finish(k, 5000), keys[1]);
   await page.evaluate(k => kye.playKey(k), keys[0]);
   assert.equal(await start(), keys[2], 'not the last one played');
+  await page.click('[data-go=levels]');
+  assert.equal(await page.textContent('#levels .top > span'), `Unlocked 3 / ${keys.length}`);
+  assert.equal(await page.evaluate(() => document.activeElement.querySelector('.n').textContent), '3', 'the highest open level is chosen');
+  await page.click('#levels >> text=Back');
   await page.click('[data-go=play]');
   assert.equal(await at(), keys[2]);
   await page.evaluate(() => kye.store.change(() => Object.assign(kye.store.settings, { cheats: true, unlock: true })));

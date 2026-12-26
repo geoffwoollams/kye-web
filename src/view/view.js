@@ -1,12 +1,11 @@
 import { PICTURES } from './pictures.js';
+import { Motion } from './motion.js';
 import { BY_CODE, KINDS } from '../engine/items.js';
 import { WIDTH, HEIGHT } from '../engine/level.js';
 
 // Draws a world. Only the cells where something changed are drawn again, and nothing at all when nothing moved.
 
 const SHEET_COLUMNS = 8, SHEET_ROWS = 19;
-const SPEED = 18;  // cells a second that a picture slides toward its item
-const SNAP = 2.6;  // a longer way than this is a jump
 
 export class View {
   constructor(canvas, sheet) {
@@ -19,6 +18,7 @@ export class View {
     this.sparks = [];
     this.ghosts = [];
     this.drawn = [];
+    this.motion = new Motion();
     this.frame = 0;
     this.time = 0;
     this.all = true;
@@ -57,6 +57,7 @@ export class View {
   start() {
     this.sparks.length = this.ghosts.length = this.drawn.length = 0;
     this.time = 0;
+    this.motion.start();
     this.all = true;
   }
 
@@ -72,20 +73,13 @@ export class View {
   ghost(x, y) { this.ghosts.push({ x, y, alpha: 0.196, speed: 0 }); }
 
   // Where an item's picture is now, and what it looks like. True if that is different from what is on the screen.
-  update(item, dt) {
+  update(item) {
     const p = PICTURES[item.kind.name];
     let v = item.view;
     if (!v) {
       v = item.view = { x: item.px, y: item.py, cell: -1, rot: 0, flip: 0, born: this.time, turn: 0, turnAt: this.time, oldX: item.px, oldY: item.py, frame: 0 };
     }
-    let x = item.px, y = item.py;
-    if (p.smooth) {
-      const dx = x - v.x, dy = y - v.y, way = Math.sqrt(dx * dx + dy * dy), step = SPEED * dt;
-      if (way > step && way <= SNAP) {
-        x = v.x + dx / way * step;
-        y = v.y + dy / way * step;
-      }
-    }
+    const [x, y] = this.motion.place(item);
 
     let cell = p.cells[0], flip = 0;
     const age = this.time - v.born;
@@ -139,7 +133,7 @@ export class View {
     for (const item of world.items) {
       if (!item.alive) continue;
       const fresh = !item.view;
-      if (this.update(item, dt) || fresh) {
+      if (this.update(item) || fresh) {
         const v = item.view;
         if (!fresh) this.mark(v.oldX, v.oldY, wide(v.oldRot));
         this.mark(v.x, v.y, wide(v.rot));

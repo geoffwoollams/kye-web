@@ -44,7 +44,6 @@ for prefab in sorted((assets / 'Prefabs/Items').glob('*.prefab')):
         if script in ('SpriteLoop', 'Blackhole'):
             entry['cells'] = [picture(r) for r in re.findall(r'^  - (.*)$', block, re.M)]
             if script == 'SpriteLoop': entry['delay'] = float(field('Delay'))
-        if script == 'SmoothMover': entry['smooth'] = True
         if script == 'RotateEvery':
             entry['turn'] = [float(field('Timer')), float(field('RotateAmount'))]
             entry['axis'] = 'x' if field('RotateX') == '1' else 'y' if field('RotateY') == '1' else 'random' if field('RandomiseDirection') == '1' else 'z'

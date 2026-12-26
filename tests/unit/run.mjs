@@ -8,6 +8,7 @@ import * as share from '../../src/share.js';
 import { parseLevel, levelText, optionTexts } from '../../src/engine/level.js';
 import { World } from '../../src/engine/world.js';
 import * as replays from '../../src/replay.js';
+import { Motion } from '../../src/view/motion.js';
 import { Keys, RIGHT } from '../../src/engine/keys.js';
 
 const text = fs.readFileSync(path.join(import.meta.dirname, '../../src/data/levels.txt'), 'utf8').replace(/^=/, '');
@@ -193,6 +194,50 @@ test('hostile replays become harmless', () => {
   assert.equal(replays.fromText('\n'.repeat(4e6) + 'x'), null);
   assert(Date.now() - before < 1000, 'line breaks take no time');
   for (const bad of ['', 'AQ', '%%%', 'A'.repeat(500000), '_'.repeat(300)]) assert.equal(replays.fromCode(bad), null);
+});
+
+test('pictures go round walls and arrive in time', () => {
+  let slides = 0, rolls = 0;
+  for (const [n, { key, level }] of levels.entries()) {
+    const w = new World(level, replays.seeded(n + 1)), m = new Motion(), c = new Clock(), rate = [30, 60, 60, 75, 144][n % 5];
+    w.god = true;
+    const moved = new Map(); // by itself, or by something else
+    let now = 0, input = { x: 0, y: 0, down: false };
+    c.frame(0);
+    for (const i of w.items) m.place(i);
+    for (let f = 0; f < rate * 2 && w.state === 'playing'; f++) {
+      const { steps } = c.frame(now += 1000 / rate);
+      for (let s = 0; s < steps && w.state === 'playing'; s++) {
+        const hit = Math.random() < 0.1;
+        if (hit) input = { x: Math.floor(Math.random() * 3) - 1, y: Math.floor(Math.random() * 3) - 1, down: true };
+        const before = w.items.filter(i => i.kind.forward).map(i => [i, i.px, i.py, i.motion && i.motion.path]);
+        w.step(input);
+        input = { ...input, down: false };
+        for (const [i, x, y, way] of before) {
+          if (!i.alive || (i.px === x && i.py === y)) continue;
+          const own = i.last === w.now, before = moved.get(i);
+          moved.set(i, own);
+          if (!own) continue;
+          slides++;
+          if (i.px !== x && i.py !== y) rolls++;
+          assert(!way || way.at(-1)[0] <= m.ticks + (before ? 1e-6 : 3), `${key}: ${i.kind.name} goes on before it has arrived`);
+        }
+        m.step(w);
+      }
+      m.play(c.owed / STEP);
+      for (const i of w.items) {
+        if (!i.motion || !i.motion.path) continue; // it stands in its cell
+        const [x, y] = m.place(i);
+        const isWall = (cx, cy) => { const on = w.at(cx, cy); return !!on && on.kind.wall; };
+        const [x1, x2, y1, y2] = [Math.floor(x + 1e-6), Math.ceil(x - 1e-6), Math.floor(y + 1e-6), Math.ceil(y - 1e-6)];
+        const walls = [[x1, y1], [x1, y2], [x2, y1], [x2, y2]].filter(c => isWall(...c)).length;
+        // Between two walls that touch at their corners there is no other way.
+        const between = x1 !== x2 && y1 !== y2 && walls === 2 && isWall(x1, y1) === isWall(x2, y2);
+        assert(!walls || (between && !i.kind.forward), `${key}: ${i.kind.name} in a wall at ${x}, ${y}`);
+      }
+    }
+  }
+  assert(slides > 10000 && rolls > 100, `${slides} moves, ${rolls} round something`);
 });
 
 test('hostile levels become harmless', () => {

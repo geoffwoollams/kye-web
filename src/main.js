@@ -397,6 +397,7 @@ function frame(now) {
         recorder.add(now, world);
       }
       world.step(now);
+      view.motion.step(world);
       if (world.events.length) events(world.events);
       if (world.state !== 'playing') { ended(); break; }
     }
@@ -404,6 +405,8 @@ function frame(now) {
   }
   const moving = running || settle > 0;
   if (!running) settle -= dt;
+  if (running) view.motion.play(clock.owed / STEP * speed);
+  else if (moving) view.motion.settle(dt / STEP);
   view.draw(world, moving ? dt * speed : 0);
   if (moving) wake();
 }

@@ -42,13 +42,13 @@ export function showLevels(app) {
     }
     none.hidden = any;
   } });
-  const done = keys.filter(k => store.best[k]).length;
-  const s = ui.screen('levels', 'Levels', { right: h('span', {}, `${done} / ${keys.length}`) },
+  const open = () => keys.filter(k => store.unlocked(k)).length, before = open();
+  const s = ui.screen('levels', 'Levels', { right: h('span', {}, `Unlocked ${before} / ${keys.length}`) },
     h('div', { class: 'top' }, search, button('Replays', 'pink', () => showReplays(app)), button('Open', 'yellow', () => openAny(app), { 'aria-label': 'Open a level file or text', class: 'b yellow' })),
     h('div', { class: 'scroll' }, list));
-  const at = Math.max(0, keys.indexOf(store.last ? store.last.key : ''));
+  const at = keys.indexOf(store.highest);
   // Another device may have opened more.
-  app.onAccount = () => { if (ui.current() && ui.current().element === s && keys.filter(k => store.best[k]).length > done) { ui.close(); showLevels(app); } };
+  app.onAccount = () => { if (ui.current() && ui.current().element === s && open() > before) { ui.close(); showLevels(app); } };
   ui.open(s, { back: () => { app.onAccount = null; ui.close(); }, first: rows[at].row.firstElementChild });
   rows[at].row.scrollIntoView({ block: 'center' });
 }

@@ -10,7 +10,7 @@ Kye is a puzzle game by Colin Garbutt from 1992. You are the green circle. Colle
 
 - 512 levels, from the original ones to those of the community. A finished level opens the next one.
 - Keyboard, mouse, touch and controller.
-- Your best times are kept in the browser. Sign in with Google, Microsoft or Discord to continue on another device.
+- Your best times are kept in the browser. Sign in with Google or Discord to continue on another device.
 - A level editor. Levels can be passed on as a link, as a `.k64` or `.kye` file, or as `K64_…_K64` text.
 - Levels can have rules of their own: a time limit, which Kye has to beat or to survive, a move limit, one, three or unlimited lives, and darkness.
 - Replays: save a game you finished or lost, watch it again, and pass it on as a file or a link.

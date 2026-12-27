@@ -82,11 +82,11 @@ export class Account {
         do {
           this.more = false;
           this.own();
-          const { best, last } = this.store;
-          const r = await this.post('sync', { levels: best, last: last && last.at ? last : null });
+          const { best, last, skipped } = this.store;
+          const r = await this.post('sync', { levels: best, skipped, last: last && last.at ? last : null });
           this.store.change(() => {
             const now = this.store.last;
-            this.store.merge(r.levels);
+            this.store.merge(r.levels, r.skipped);
             if (r.last && this.store.known.has(r.last.key) && (!now || r.last.at > now.at)) this.store.last = r.last;
           });
           ok = true;

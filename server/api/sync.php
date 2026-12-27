@@ -25,6 +25,16 @@ run('POST', static function (): void {
             $times[$key] = $ms;
         }
     }
+    $skipped = $body->skipped ?? []; // a page that is still open from before there were skips sends none
+    if (!is_array($skipped) || count($skipped) > count($known)) {
+        throw new Fail(400, 'bad-request');
+    }
+    foreach ($skipped as $key) {
+        if (!is_string($key)) {
+            throw new Fail(400, 'bad-request');
+        }
+    }
+    $skipped = array_values(array_unique(array_filter($skipped, static fn(string $key): bool => isset($known[$key]))));
     $last = $body->last ?? null;
     if ($last !== null) {
         if (!$last instanceof \stdClass || !is_string($last->key ?? null) || !is_int($last->at ?? null) || $last->at < 0) {
@@ -33,7 +43,7 @@ run('POST', static function (): void {
         $last = isset($known[$last->key]) ? ['key' => $last->key, 'at' => min($last->at, (int) (microtime(true) * 1000))] : null;
     }
 
-    send(200, transaction(static function () use ($userId, $times, $last): array {
+    send(200, transaction(static function () use ($userId, $times, $skipped, $last): array {
         $user = lock_user($userId);
         $stored = query('SELECT level_key, best_ms FROM progress WHERE user_id = ?', [$userId])->fetchAll(\PDO::FETCH_KEY_PAIR);
 
@@ -54,11 +64,21 @@ run('POST', static function (): void {
             );
         }
 
+        $gone = query('SELECT level_key FROM skips WHERE user_id = ? ORDER BY created_at, level_key', [$userId])->fetchAll(\PDO::FETCH_COLUMN);
+        $new = array_values(array_diff($skipped, $gone));
+        if ($new !== []) {
+            $rows = [];
+            foreach ($new as $key) {
+                array_push($rows, $userId, $key, time());
+            }
+            query('INSERT INTO skips (user_id, level_key, created_at) VALUES ' . implode(',', array_fill(0, count($new), '(?,?,?)')), $rows);
+        }
+
         $newest = $user['last_key'] === null ? null : ['key' => $user['last_key'], 'at' => $user['last_at']];
         if ($last !== null && ($newest === null || $last['at'] > $newest['at'])) {
             $newest = $last;
             query('UPDATE users SET last_key = ?, last_at = ? WHERE id = ?', [$last['key'], $last['at'], $userId]);
         }
-        return ['levels' => (object) $stored, 'last' => $newest];
+        return ['levels' => (object) $stored, 'skipped' => [...$gone, ...$new], 'last' => $newest];
     }));
 });

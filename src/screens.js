@@ -4,6 +4,7 @@ import { drawIcon, drawSmall } from './view/view.js';
 import { parseLevel } from './engine/level.js';
 import { DEFAULT_KEYS } from './input.js';
 import { NAMES, machine } from './account.js';
+import { PER_SKIP } from './store.js';
 import * as share from './share.js';
 import * as sound from './sound.js';
 import * as replays from './replay.js';
@@ -25,7 +26,7 @@ export function showLevels(app) {
       h('button', { type: 'button', 'aria-disabled': open ? null : 'true', onclick: () => (store.unlocked(key) ? app.playKey(key) : ui.note(t('This level opens when you have finished the one before it.'))) },
         h('span', { class: 'n' }, String(n + 1)), picture,
         h('span', { class: 't' }, h('b', { dir: 'auto' }, title), h('span', { dir: 'auto' }, hint)),
-        h('span', { class: 'time' }, best ? ui.time(best) : open ? '' : h('span', { role: 'img', 'aria-label': t('Locked') }, '🔒'))),
+        h('span', { class: 'time' }, best ? ui.time(best) : store.skipped.includes(key) ? t('Skipped') : open ? '' : h('span', { role: 'img', 'aria-label': t('Locked') }, '🔒'))),
       watched.has(key) && button(t('Replays'), 'pink', () => showReplays(app, key), { 'aria-label': t('Replays of {name}', { name: title }) }),
       open && button(t('Edit'), 'yellow', () => app.edit(key), { 'aria-label': t('Edit {name}', { name: title }) }));
     return { row, find: `${n + 1} ${title} ${hint}`.toLowerCase(), key, picture };
@@ -50,7 +51,7 @@ export function showLevels(app) {
     none.hidden = any;
   } });
   const open = () => keys.filter(k => store.unlocked(k)).length, before = open();
-  const s = ui.screen('levels', t('Levels'), { right: h('span', {}, t('Unlocked {n} / {all}', { n: before, all: keys.length })) },
+  const s = ui.screen('levels', t('Levels'), { right: h('span', { class: 'counts' }, h('span', {}, t('Unlocked {n} / {all}', { n: before, all: keys.length })), store.skips > 0 && h('span', { id: 'skips' }, t('Skips: {n}', { n: store.skips }))) },
     h('div', { class: 'top' }, search, button(t('Replays'), 'pink', () => showReplays(app)), button(t('Open'), 'yellow', () => openAny(app), { 'aria-label': t('Open a level file or text'), class: 'b yellow' })),
     h('div', { class: 'scroll' }, list));
   const at = keys.indexOf(store.highest);
@@ -256,7 +257,7 @@ function settingsScreen(app, waits) {
     h('h3', {}, t('Progress')),
     h('p', { class: 'soft' }, app.account.user ? t('Best times are kept in this browser and in your account.') : t('Best times are kept in this browser.')),
     !app.account.user && button(t('Erase progress'), 'orange', async () => {
-      if (await ui.ask(t('Erase progress?'), t('All best times on this device will be erased, and the levels will be locked again.'), [[t('Keep'), 'green', false], [t('Erase'), 'orange', true]])) {
+      if (await ui.ask(t('Erase progress?'), t('All best times and skips on this device will be erased, and the levels will be locked again.'), [[t('Keep'), 'green', false], [t('Erase'), 'orange', true]])) {
         app.account.report('reset_progress', { level: app.store.highest });
         app.store.clear();
         ui.note(t('Progress erased.'));
@@ -273,6 +274,7 @@ export function showHelp(app) {
   const link = (text, href) => h('a', { href, dir: text === href ? 'ltr' : '', target: '_blank', rel: 'noopener' }, text);
   const body = h('div', { class: 'inner' },
     h('p', {}, t('Collect every diamond. Monsters catch Kye when they are next to it, and there are three lives, unless the level says otherwise. A finished level opens the next one.')),
+    h('p', {}, t('For every {n} levels you finish, you earn a skip. When you are stuck, use it in the menu or after losing: the next level opens, and you can come back to the skipped one any time.', { n: PER_SKIP })),
     h('h3', {}, t('Controls')),
     h('p', {}, t('Keyboard: arrow keys, WASD or the number pad. R restarts, N and P go to the next and the previous level, Esc opens the menu.')),
     h('p', {}, t('Mouse: a click is one step that way. The right button makes Kye follow the pointer, or stop.')),
@@ -351,9 +353,9 @@ export function showAccount(app) {
     if (!user) {
       parts.push(h('p', {}, t('Sign in to keep your progress in an account and continue on another device. What you have finished here is added to it.')),
         h('div', { class: 'stack' }, providers.map((p, n) => button(t('Sign in with {name}', { name: NAMES[p] }), ['blue', 'yellow', 'purple'][n], () => account.signIn(p), { 'data-first': n === 0 }))),
-        h('p', { class: 'soft' }, t('The account keeps the name, the ID number and the email address you have there, your best times and the level you played last. The email address is only used to fill in how to reach you in a bug report.')));
+        h('p', { class: 'soft' }, t('The account keeps the name, the ID number and the email address you have there, your best times, the levels you skipped and the level you played last. The email address is only used to fill in how to reach you in a bug report.')));
     } else {
-      parts.push(h('p', {}, t('Signed in as {name}.', { name: account.called })), h('p', {}, t('{n} of {all} levels finished', { n: Object.keys(store.best).length, all: store.keys.length })),
+      parts.push(h('p', {}, t('Signed in as {name}.', { name: account.called })), h('p', {}, t('{n} of {all} levels finished', { n: store.finished, all: store.keys.length })),
         h('div', { class: 'buttons' }, button(t('Save now'), 'green', () => tried(() => account.sync(), t('Everything is saved.'))), button(t('Sign out'), 'grey', () => tried(() => account.signOut(false), t('Signed out. Your progress is in your account.'))),
           button(t('Sign out everywhere'), 'grey', () => tried(() => account.signOut(true), t('Signed out on every device.')))),
         h('h3', {}, t('Ways to sign in')));

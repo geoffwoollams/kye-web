@@ -76,7 +76,8 @@ test('progress survives the cookie, and all levels fit in one', () => {
     const best = {};
     for (const k of keys) if (Math.random() < run / 300) best[k] = 10 * Math.ceil(Math.random() ** 3 * 9e6);
     const last = Math.random() < 0.2 ? null : keys[Math.floor(Math.random() * keys.length)];
-    assert.deepEqual(unpack(pack(best, last, keys), keys), { best, last });
+    const skipped = keys.filter(k => !best[k] && Math.random() < 0.1);
+    assert.deepEqual(unpack(pack(best, last, keys, skipped), keys), { best, skipped, last });
   }
   const all = pack(Object.fromEntries(keys.map(k => [k, 3.6e6])), keys[511], keys); // an hour each
   assert(all.length < 3800, all.length + ' characters');

@@ -1,5 +1,5 @@
 // Progress as a short text for the cookie: base64url of
-//   version, last level + 1, then for each finished level: distance to the one before, time in 1/100 s
+//   version, last level + 1, then for each finished or skipped level: distance to the one before, time in 1/100 s, 0 if skipped
 // as numbers of 7 bits a byte. The level numbers are the order of the built-in levels.
 const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
@@ -25,23 +25,24 @@ export function decode(text) {
   return out;
 }
 
-// best: { key: milliseconds }
-export function pack(best, last, keys) {
+// best: { key: milliseconds }, skipped: a list of keys
+export function pack(best, last, keys, skipped = []) {
   const bytes = [1];
   const number = v => { while (v > 127) { bytes.push(v & 127 | 128); v = Math.floor(v / 128); } bytes.push(v); };
   number(keys.indexOf(last) + 1);
   let before = -1;
   keys.forEach((key, n) => {
-    if (!(best[key] > 0)) return;
+    const done = best[key] > 0;
+    if (!done && !skipped.includes(key)) return;
     number(n - before - 1);
-    number(Math.min(0x7fffffff, Math.max(1, Math.ceil(best[key] / 10))));
+    number(done ? Math.min(0x7fffffff, Math.max(1, Math.ceil(best[key] / 10))) : 0);
     before = n;
   });
   return encode(bytes);
 }
 
 export function unpack(text, keys) {
-  const bytes = decode(text || ''), best = {};
+  const bytes = decode(text || ''), best = {}, skipped = [];
   if (!bytes || bytes[0] !== 1) return null;
   let at = 1;
   const number = () => {
@@ -60,11 +61,12 @@ export function unpack(text, keys) {
     while (at < bytes.length) {
       n += number() + 1;
       const time = number() * 10;
-      if (n >= keys.length || time <= 0 || time > 0x7fffffff) break;
-      best[keys[n]] = time;
+      if (n >= keys.length || time > 0x7fffffff) break;
+      if (time) best[keys[n]] = time;
+      else skipped.push(keys[n]);
     }
-    return { best, last: keys[last - 1] || null };
+    return { best, skipped, last: keys[last - 1] || null };
   } catch (e) {
-    return { best, last: null }; // whatever could be read is kept
+    return { best, skipped, last: null }; // whatever could be read is kept
   }
 }

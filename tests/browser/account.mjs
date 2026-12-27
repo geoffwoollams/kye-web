@@ -8,25 +8,33 @@ const errors = [];
 async function device(browser, name) {
   const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 820, height: 600 } });
   context.setDefaultTimeout(30000);
-  const page = await context.newPage();
-  page.on('pageerror', e => errors.push(name + ': ' + (e.stack || e.message)));
-  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|SSL|certificate/i.test(m.text())) errors.push(`${name}: ${m.text()}`); });
+  const told = [];
+  let page;
+  const tab = async () => {
+    page = await context.newPage();
+    page.on('pageerror', e => errors.push(name + ': ' + (e.stack || e.message)));
+    page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|SSL|certificate/i.test(m.text())) errors.push(`${name}: ${m.text()}`); });
+    page.on('request', r => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/events') { const e = r.postDataJSON(); told.push([e.event, e.reason, e.signedin].join()); } });
+  };
+  await tab();
   // Firefox under test sometimes never finishes loading a page, even one of plain text, from a site with a certificate of its own.
-  const go = async (load, tries = 3) => {
-    try { await load(); } catch (e) {
+  // That tab can't be used any more.
+  const ready = timeout => page.waitForFunction(() => window.kye && kye.store && kye.store.imported && kye.account && kye.account.reached && !kye.account.busy, null, { timeout });
+  const go = async (load, address = HOME, tries = 3) => {
+    try { await load(); await ready(12000); } catch (e) {
       if (tries < 2 || name.startsWith('chromium') || !/Timeout/.test(e.message)) throw e;
       console.log(`     ${name}: loading once more`);
-      await page.goto('about:blank');
-      await go(() => page.goto(HOME, { timeout: 12000 }), tries - 1);
+      const stuck = page;
+      await tab();
+      stuck.close().catch(() => {});
+      await go(() => page.goto(address, { timeout: 12000, waitUntil: 'commit' }), address, tries - 1);
     }
   };
-  const told = [];
-  page.on('request', r => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/events') { const e = r.postDataJSON(); told.push([e.event, e.reason, e.signedin].join()); } });
   const d = {
-    page, context, told,
-    ready: () => page.waitForFunction(() => window.kye && kye.store && kye.store.imported && kye.account && kye.account.reached && !kye.account.busy),
-    open: async () => { await go(() => page.goto(HOME, { timeout: 12000 })); await d.ready(); },
-    reload: async () => { await go(() => page.reload({ timeout: 12000 })); await d.ready(); },
+    get page() { return page; }, context, told,
+    ready: () => ready(30000),
+    open: async () => { await go(() => page.goto(HOME, { timeout: 12000, waitUntil: 'commit' })); await d.ready(); },
+    reload: async () => { await go(() => page.reload({ timeout: 12000, waitUntil: 'commit' })); await d.ready(); },
     best: () => page.evaluate(() => kye.store.best),
     finish: (key, ms) => page.evaluate(([k, t]) => { kye.store.finish(k, t); kye.store.played(k); }, [key, ms]),
     sync: () => page.evaluate(() => kye.account.sync()),
@@ -35,7 +43,7 @@ async function device(browser, name) {
     signIn: async (provider, who, link = '') => {
       const r = await context.request.get(`${HOME}api/login.php?provider=${provider}${link}`, { maxRedirects: 0, ignoreHTTPSErrors: true });
       const back = await context.request.get(`${r.headers().location}&test_user=${who}`, { maxRedirects: 0 });
-      await go(() => page.goto(back.headers().location, { timeout: 12000 }));
+      await go(() => page.goto(back.headers().location, { timeout: 12000, waitUntil: 'commit' }), new URL(back.headers().location, HOME).href);
       await d.ready();
     },
   };
@@ -82,6 +90,15 @@ async function all(kind) {
   await a.reload();
   assert.equal(await a.page.textContent('#level-name'), await b.page.evaluate(k => kye.levelOf(k).name, keys[5]), 'goes on after the highest level of both devices');
 
+  // A skip used on one device is used on the other.
+  const skips = d => d.page.evaluate(() => [kye.store.skips, kye.store.skipped]);
+  assert.deepEqual([await skips(a), await skips(b)], [[1, []], [1, []]]);
+  assert.equal(await a.page.evaluate(k => kye.store.skip(k), keys[5]), true);
+  await a.sync();
+  await b.sync();
+  assert.deepEqual([await skips(a), await skips(b)], [[0, [keys[5]]], [0, [keys[5]]]]);
+  assert.equal(await b.page.evaluate(() => kye.store.highest), keys[6]);
+
   // The screen: a second way to sign in, one that is taken, signing out.
   await a.page.click('#account-button');
   await a.signIn('discord', tag, '&link=1');
@@ -101,8 +118,10 @@ async function all(kind) {
   assert.deepEqual(await a.best(), {});
   await a.reload();
   assert.deepEqual(await a.best(), {}, 'the next guest starts from the beginning');
+  assert.deepEqual(await skips(a), [0, []]);
   await a.signIn('google', tag);
   assert.deepEqual(await a.best(), both, 'and the account still has everything');
+  assert.deepEqual(await skips(a), [0, [keys[5]]]);
 
   // Signing out everywhere ends the other device's session, but it loses nothing.
   await a.page.click('#account-button');

@@ -5,7 +5,7 @@ import { View, drawIcon } from './view/view.js';
 import { Clock, STEP } from './clock.js';
 import { Input } from './input.js';
 import * as sound from './sound.js';
-import { Store, readUnitySave, chosenLanguage } from './store.js';
+import { Store, readUnitySave, chosenLanguage, PER_SKIP } from './store.js';
 import { Account, NAMES, machine } from './account.js';
 import * as ui from './ui.js';
 import { h, button, fill } from './ui.js';
@@ -322,9 +322,21 @@ function go(step) {
   if (!game.key) return;
   const key = neighbour(step);
   if (!key) return ui.note(step > 0 ? t('This is the last level.') : t('This is the first level.'));
-  if (!app.store.unlocked(key)) return ui.note(t('Finish this level to open the next one.'));
+  if (!app.store.unlocked(key)) return ui.note(app.store.canSkip(game.key) ? t('Finish this level to open the next one, or use a skip in the menu.') : t('Finish this level to open the next one.'));
   playKey(key);
 }
+
+// Opens the next level without finishing this one.
+async function skip() {
+  const { key } = game;
+  if (!await ui.ask(t('Skip this level?'), t('The next level opens. You can come back to this one any time.'), [[t('Skip'), 'green', true], [t('Cancel'), 'grey', false]])) return;
+  if (!app.store.skip(key)) return ui.note(t('There is no skip left.'));
+  app.account.later();
+  playKey(neighbour(1));
+  ui.note(t('Level skipped. Skips: {n}', { n: app.store.skips }));
+}
+
+const skipButton = () => game.key && app.store.canSkip(game.key) && button(t('Use a skip ({n})', { n: app.store.skips }), 'purple', skip);
 
 const ACTIONS = {
   play: () => playKey(app.store.highest),
@@ -405,6 +417,7 @@ function pauseScreen() {
       button(t('Resume'), 'green', resume, { 'data-first': true }),
       button(player ? t('Watch from the start') : t('Restart'), 'orange', restart),
       game.key && h('div', { class: 'pair' }, button(t('Previous'), 'blue', () => go(-1), { disabled: !neighbour(-1) }), button(t('Next'), 'blue', () => go(1), { disabled: !neighbour(1) || !app.store.unlocked(neighbour(1)) })),
+      skipButton(),
       game.key && button(t('Random'), 'purple', ACTIONS.random),
       game.from === 'editor' ? button(t('Back to the editor'), 'yellow', () => app.editor.back()) : button(t('Levels'), 'blue', () => showLevels(app)),
       button(t('Settings'), 'pink', () => showSettings(app)),
@@ -428,7 +441,7 @@ function ended() {
   if (player) return replayOver();
   stop();
   const won = world.state === 'complete', replay = recorder.done(world, game.key), next = won && neighbour(1), name = game.level.name;
-  let line = won ? game.level.message || i18n.say(world.reason) : i18n.say(world.reason), time = '', note = '', record = false, more = { reason: world.reason };
+  let line = won ? game.level.message || i18n.say(world.reason) : i18n.say(world.reason), time = '', note = '', record = false, earned = false, more = { reason: world.reason };
   if (won) {
     sound.play('complete');
     const ms = Math.max(1, Math.round(world.elapsed * STEP * 1000));
@@ -436,9 +449,10 @@ function ended() {
     time = ui.time(ms);
     if (world.cheated) note = t('Time not kept, because cheats were used');
     else if (game.key) {
-      const before = app.store.best[game.key], better = app.store.finish(game.key, ms);
+      const before = app.store.best[game.key], finished = app.store.finished, better = app.store.finish(game.key, ms);
       app.account.later();
       record = better && !!before;
+      earned = app.store.finished > finished && app.store.finished % PER_SKIP === 0;
       if (better && replay) app.account.sendReplay(replays.toCode(replay));
       if (!better) note = t('Best time: {time}', { time: ui.time(before) });
     }
@@ -450,13 +464,15 @@ function ended() {
   const s = showResult({
     won, reason: world.reason, line, time, note, record, sheet: app.sheet, calm: view.calm,
     last: won && game.key && !next,
-    progress: won && game.key && [Object.keys(app.store.best).length, app.keys.length],
+    progress: won && game.key && [app.store.finished, app.keys.length],
+    skip: won && game.key && { earned, left: app.store.skips, towards: app.store.finished % PER_SKIP, per: PER_SKIP },
   }, h('div', { class: 'stack' },
     editor && button(t('Back to the editor'), 'yellow', () => app.editor.back(), { 'data-first': true }),
     next && button(t('Next level'), 'green', () => playKey(next), { 'data-first': true }),
     h('div', { class: 'pair' },
       button(won ? t('Play again') : t('Try again'), won ? 'orange' : 'green', restart, { 'data-first': !next && !editor }),
       editor ? menu : button(t('Levels'), 'blue', () => showLevels(app))),
+    !won && skipButton(),
     editor || !save ? save || !editor && menu : h('div', { class: 'pair' }, save, menu)));
   // Only its buttons leave it: a key meant for the game must not skip it.
   ui.open(s, { back: () => {} });

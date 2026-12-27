@@ -30,6 +30,15 @@ CREATE TABLE progress (
     CONSTRAINT progress_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- The levels that a player used a skip on.
+CREATE TABLE skips (
+    user_id    BIGINT UNSIGNED NOT NULL,
+    level_key  VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    created_at INT UNSIGNED NOT NULL,
+    PRIMARY KEY (user_id, level_key),
+    CONSTRAINT skips_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE sessions (
     token_hash BINARY(32) NOT NULL COMMENT 'SHA-256 of the cookie',
     user_id    BIGINT UNSIGNED NOT NULL,

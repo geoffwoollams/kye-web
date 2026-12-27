@@ -425,20 +425,31 @@ $phone = new Browser();
 $phone->signIn('google', 'first-google');
 $phone->session();
 $a = $b->post('sync.php', ['levels' => new stdClass(), 'last' => null]);
-check('nothing yet', $a->status === 200 && $a->body === '{"levels":{},"last":null}', $a);
+check('nothing yet', $a->status === 200 && $a->body === '{"levels":{},"skipped":[],"last":null}', $a);
 $now = (int) (microtime(true) * 1000);
 $a = $b->post('sync.php', ['levels' => ['first' => 5000, 'second' => 7000, '2' => 900, 'no such level' => 5], 'last' => ['key' => 'second', 'at' => $now - 5000]]);
-check('stored; unknown levels are skipped', $a->json() == ['levels' => ['2' => 900, 'first' => 5000, 'second' => 7000], 'last' => ['key' => 'second', 'at' => $now - 5000]], $a->body);
+check('stored; unknown levels are skipped', $a->json() == ['levels' => ['2' => 900, 'first' => 5000, 'second' => 7000], 'skipped' => [], 'last' => ['key' => 'second', 'at' => $now - 5000]], $a->body);
 $a = $phone->post('sync.php', ['levels' => ['first' => 6000, 'second' => 6500, 'zoo' => 1], 'last' => ['key' => 'first', 'at' => $now - 9000]]);
 $merged = $a->json();
 ksort($merged['levels']);
-check('merged with another device', $merged == ['levels' => ['2' => 900, 'first' => 5000, 'second' => 6500, 'zoo' => 1], 'last' => ['key' => 'second', 'at' => $now - 5000]], $a->body);
+check('merged with another device', $merged == ['levels' => ['2' => 900, 'first' => 5000, 'second' => 6500, 'zoo' => 1], 'skipped' => [], 'last' => ['key' => 'second', 'at' => $now - 5000]], $a->body);
 check('a retry changes nothing', $phone->post('sync.php', ['levels' => ['zoo' => 1]])->json()['levels'] == $merged['levels']);
 $a = $phone->post('sync.php', ['levels' => new stdClass(), 'last' => ['key' => 'zoo', 'at' => PHP_INT_MAX]])->json()['last'];
 check('a date in the future becomes now', $a['key'] === 'zoo' && $a['at'] >= $now && $a['at'] < $now + 600000, $a);
 $a = $phone->post('sync.php', ['levels' => new stdClass(), 'last' => ['key' => 'nope', 'at' => $now]]);
 check('an unknown last level is skipped', $a->status === 200 && $a->json()['last']['key'] === 'zoo');
-check('another player sees none of it', $other->post('sync.php', ['levels' => new stdClass()])->body === '{"levels":{},"last":null}');
+check('another player sees none of it', $other->post('sync.php', ['levels' => new stdClass()])->body === '{"levels":{},"skipped":[],"last":null}');
+$a = $other->post('sync.php', ['levels' => new stdClass(), 'skipped' => ['zoo', 'nonsense', 'zoo', 'first']]);
+check('skipped levels are kept, once each', $a->status === 200 && $a->json()['skipped'] === ['zoo', 'first'], $a->body);
+$a = $other->post('sync.php', ['levels' => new stdClass(), 'skipped' => ['second', 'zoo']]);
+$same = $a->json()['skipped'];
+sort($same);
+check('another device adds to them', $same === ['first', 'second', 'zoo'], $a->body);
+check('a page without skips gets and removes none', count($other->post('sync.php', ['levels' => new stdClass()])->json()['skipped']) === 3);
+foreach (['zoo', [1], [['zoo']], ['a' => 'zoo'], array_fill(0, 600, 'zoo')] as $wrong) {
+    check('no skips from ' . substr(json_encode($wrong), 0, 20), is_error($other->post('sync.php', ['levels' => new stdClass(), 'skipped' => $wrong]), 400, 'bad-request'));
+}
+check('the download has them', array_keys($other->get('export.php')->json()['skipped']) === ['first', 'second', 'zoo']);
 $all = array_fill_keys($levels, 0x7fffffff);
 $a = $other->post('sync.php', ['levels' => $all]);
 check('every level at once', $a->status === 200 && count($a->json()['levels']) === count($levels));
@@ -546,7 +557,7 @@ $b->post('sync.php', ['levels' => ['first' => 1234], 'last' => ['key' => 'first'
 $a = $b->get('export.php');
 $data = $a->json();
 check('export', $a->status === 200 && $a->header('content-disposition') === 'attachment; filename="kye-export.json"'
-    && array_keys($data) === ['created', 'sign_ins', 'sessions', 'last', 'levels'] && $data['levels']['first']['best_ms'] === 1234
+    && array_keys($data) === ['created', 'sign_ins', 'sessions', 'last', 'levels', 'skipped'] && $data['levels']['first']['best_ms'] === 1234
     && $data['last'] === ['key' => 'first', 'at' => '2023-11-14T22:13:20Z'] && $data['sign_ins'][0]['provider'] === 'discord'
     && $data['sign_ins'][0]['subject'] === 'linker-d' && $data['sign_ins'][0]['email'] === 'linker-d@example.com' && count($data['sessions']) >= 1, $a->body);
 check('export has no secrets', !str_contains($a->body, $b->cookies[S][0]) && !str_contains($a->body, (string) $b->csrf));
@@ -570,15 +581,16 @@ $b = new Browser();
 $b->signIn('discord', 'linker-d');
 $b->session();
 $b->get('login.php?provider=google&link=1');
+$b->post('sync.php', ['levels' => new stdClass(), 'skipped' => ['zoo']]);
 $id = number("SELECT user_id FROM identities WHERE subject = 'linker-d'");
 check('delete asks for the word', is_error($b->post('delete.php', ['confirm' => true]), 400, 'confirm') && is_error($b->post('delete.php', new stdClass()), 400, 'confirm'));
 $left = static fn(): array => array_map(static fn(string $q): int => number($q, [$id]), [
-    'SELECT COUNT(*) FROM users WHERE id = ?', 'SELECT COUNT(*) FROM identities WHERE user_id = ?', 'SELECT COUNT(*) FROM progress WHERE user_id = ?',
+    'SELECT COUNT(*) FROM users WHERE id = ?', 'SELECT COUNT(*) FROM identities WHERE user_id = ?', 'SELECT COUNT(*) FROM progress WHERE user_id = ?', 'SELECT COUNT(*) FROM skips WHERE user_id = ?',
     'SELECT COUNT(*) FROM sessions WHERE user_id = ?', 'SELECT COUNT(*) FROM sign_ins WHERE link_user_id = ?']);
 $had = $left();
 $users = number('SELECT COUNT(*) FROM users');
 $a = $b->post('delete.php', ['confirm' => 'delete']);
-check('delete removes every row', $a->json() === ['ok' => true] && !in_array(0, $had, true) && $left() === [0, 0, 0, 0, 0] && !isset($b->cookies[S]), [$had, $left()]);
+check('delete removes every row', $a->json() === ['ok' => true] && !in_array(0, $had, true) && $left() === [0, 0, 0, 0, 0, 0] && !isset($b->cookies[S]), [$had, $left()]);
 check('and nobody else', number('SELECT COUNT(*) FROM users') === $users - 1);
 $b->signIn('discord', 'linker-d');
 check('coming back starts anew', number("SELECT user_id FROM identities WHERE subject = 'linker-d'") !== $id);
@@ -662,7 +674,7 @@ foreach ($bodies as $i => $body) {
     fresh_limits();
 }
 $a = $b->post('sync.php', ['levels' => ["first' OR 1=1" => 5, '"; DROP TABLE users' => 5, 'FIRST' => 5, 'first ' => 5, '' => 5, '😀' => 5, '0' => 5]]);
-check('strange level names are skipped', $a->body === '{"levels":{},"last":null}', $a);
+check('strange level names are skipped', $a->body === '{"levels":{},"skipped":[],"last":null}', $a);
 foreach ([65537, 100000, 200000, 5000000] as $size) {
     foreach (array_keys($posts) as $path) {
         $a = $b->post($path, str_pad('{}', $size));

@@ -15,6 +15,10 @@ run('GET', static function (): void {
     foreach (query('SELECT level_key, best_ms, updated_at FROM progress WHERE user_id = ? ORDER BY level_key', [$userId]) as $row) {
         $levels[$row['level_key']] = ['best_ms' => $row['best_ms'], 'updated' => $date($row['updated_at'])];
     }
+    $skipped = [];
+    foreach (query('SELECT level_key, created_at FROM skips WHERE user_id = ? ORDER BY level_key', [$userId]) as $row) {
+        $skipped[$row['level_key']] = $date($row['created_at']);
+    }
     $data = [
         'created' => $date($user['created_at']),
         'sign_ins' => array_map(
@@ -33,6 +37,7 @@ run('GET', static function (): void {
         ),
         'last' => $user['last_key'] === null ? null : ['key' => $user['last_key'], 'at' => $date(intdiv($user['last_at'], 1000))],
         'levels' => (object) $levels,
+        'skipped' => (object) $skipped,
     ];
     header('Content-Disposition: attachment; filename="kye-export.json"');
     send(200, $data);

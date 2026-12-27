@@ -120,6 +120,10 @@ a.b { display: inline-flex; align-items: center; justify-content: center; text-d
 .result .time b { font-size: 30px; color: #0d4a94; font-variant-numeric: tabular-nums; }
 .result .time span { margin-inline-start: 10px; }
 .result .time .record { display: inline-block; padding: 2px 12px; border-radius: 12px; background: #ffeb04; color: #7a3d00; animation: beat 1s infinite; }
+.result .earned { margin: 6px 0 0; color: #5b2a8c; }
+.result .earned b { font-size: 18px; }
+.next-skip { white-space: nowrap; }
+.counts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 14px; }
 .done { height: 12px; margin: 12px 0 4px; border-radius: 6px; background: #ddd; overflow: hidden; }
 .done i { display: block; height: 100%; min-width: 12px; border-radius: 6px; background: #23a000; }
 .scene { direction: ltr; display: flex; align-items: flex-end; justify-content: center; height: 92px; margin-bottom: 8px; }

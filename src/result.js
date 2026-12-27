@@ -8,7 +8,7 @@ const CHEERS = [k('Well done!'), k('Brilliant!'), k('Sparkling!'), k('Hooray!'),
 const MONSTERS = ['gnasher', 'twister', 'blob', 'virus', 'spike'];
 const any = list => list[Math.floor(Math.random() * list.length)];
 
-export function showResult({ won, reason, line, time, note, record, last, progress, sheet, calm }, buttons) {
+export function showResult({ won, reason, line, time, note, record, last, progress, skip, sheet, calm }, buttons) {
   const icon = (name, look) => {
     const c = h('canvas', { class: look });
     drawIcon(c, sheet, name, 64);
@@ -44,6 +44,7 @@ export function showResult({ won, reason, line, time, note, record, last, progre
   return h('section', { id: won ? 'complete' : 'failed', class: 'screen center result', role: 'dialog', 'aria-label': what }, rain,
     h('div', { class: 'box' }, scene, h('p', { class: 'what' }, what), title, line && h('p', { class: 'line', dir: 'auto' }, line),
       time && h('p', { class: 'time' }, h('b', {}, time), record && h('span', { class: 'record' }, t('New best time!')), note && h('span', {}, note)),
-      done, progress && h('p', { class: 'soft' }, last ? t('That was the last level!') : t('{n} of {all} levels finished', { n: progress[0], all: progress[1] })),
+      done, progress && h('p', { class: 'soft' }, last ? t('That was the last level!') : t('{n} of {all} levels finished', { n: progress[0], all: progress[1] }), !last && skip && !skip.earned && [' · ', h('span', { class: 'next-skip' }, t('Next skip: {n} / {all}', { n: skip.towards, all: skip.per }))]),
+      skip && skip.earned && h('p', { class: 'earned' }, h('b', {}, t('You earned a skip!')), ' ', t('Use it on any level you are stuck on. Skips: {n}', { n: skip.left })),
       buttons));
 }

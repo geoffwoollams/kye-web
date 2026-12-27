@@ -438,6 +438,79 @@ jobs.push(['starts at the highest open level', 'chromium', {}, async ({ open }) 
   assert.equal(await start(), keys[keys.length - 1], 'nothing after the last one');
 }]);
 
+for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['skips', engine, {}, async ({ open, context }) => {
+  const page = await open(), keys = await page.evaluate(() => kye.keys), skips = () => page.evaluate(() => kye.store.skips);
+  const lose = async n => {
+    await page.evaluate(k => { kye.playKey(k); kye.world().fail('You ran out of lives!'); kye.world().state = 'playing'; kye.world().limit = 1; kye.world().running = true; }, keys[n]);
+    await until(page, 'failed');
+  };
+  // Four finished levels are no skip yet; the fifth is one.
+  await page.evaluate(k => { for (const one of k) kye.store.finish(one, 5000); }, keys.slice(1, 4));
+  await finishFirst(page);
+  assert.match(await page.textContent('#complete'), /Next skip: 4 \/ 5/);
+  assert.equal(await page.locator('#complete .earned').count(), 0);
+  await lose(4);
+  assert.equal(await page.locator('#failed >> text=/Use a skip/').count(), 0);
+  await page.evaluate(k => { kye.playKey(k); kye.world().diamonds = 0; }, keys[4]);
+  await until(page, 'complete');
+  assert.match(await page.textContent('#complete .earned'), /You earned a skip!.*Skips: 1/);
+  assert.equal(await skips(), 1);
+  // Finishing a level once more earns nothing.
+  await finishFirst(page);
+  assert.equal(await page.locator('#complete .earned').count(), 0);
+  // After losing: asked first, then the next level is there.
+  await lose(5);
+  await page.click('#failed >> text="Use a skip (1)"');
+  await page.click('.box >> text="Cancel"');
+  assert.equal(await top(page), 'failed');
+  assert.equal(await skips(), 1);
+  await page.click('#failed >> text="Use a skip (1)"');
+  await page.click('.box >> text="Skip"');
+  await until(page, 'game');
+  assert.equal(await page.evaluate(() => kye.game().key), keys[6]);
+  assert.match(await page.textContent('#note.on'), /Skips: 0/);
+  assert.equal(await skips(), 0);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#pause >> text=/Use a skip/').count(), 0, 'none left');
+  await page.click('#pause >> text="Levels"');
+  const row = n => page.locator('#levels .level').nth(n);
+  assert.equal(await row(5).locator('.time').textContent(), 'Skipped');
+  assert.equal(await row(6).evaluate(e => e.classList.contains('locked')), false);
+  assert.equal(await row(7).evaluate(e => e.classList.contains('locked')), true);
+  assert.equal(await page.locator('#skips').count(), 0);
+  // It is still there after a new start, also from the cookie alone.
+  await page.reload();
+  await page.waitForFunction(() => window.kye?.store?.imported && document.getElementById('level-name').textContent);
+  assert.deepEqual(await page.evaluate(() => [kye.store.highest, kye.store.skipped]), [keys[6], [keys[5]]]);
+  await page.evaluate(() => localStorage.removeItem('kye'));
+  await page.reload();
+  await page.waitForFunction(() => window.kye?.store?.imported && document.getElementById('level-name').textContent);
+  assert.deepEqual(await page.evaluate(() => [kye.store.highest, kye.store.skipped]), [keys[6], [keys[5]]]);
+  // A skipped level can be finished later, which does not give the skip back.
+  await page.evaluate(k => { kye.playKey(k); kye.world().diamonds = 0; }, keys[5]);
+  await until(page, 'complete');
+  assert.equal(await skips(), 0);
+  await page.click('#complete >> text="Levels"');
+  assert.match(await row(5).locator('.time').textContent(), /\d:\d\d/);
+  // Ten finished levels: from the menu, and with the last one used in another tab in the meantime.
+  await page.evaluate(k => { for (const one of k) kye.store.finish(one, 5000); }, keys.slice(6, 10));
+  await page.evaluate(k => kye.playKey(k), keys[10]);
+  await page.keyboard.press('n');
+  assert.match(await page.textContent('#note.on'), /or use a skip/);
+  await page.keyboard.press('Escape');
+  await page.click('#pause >> text="Use a skip (1)"');
+  const other = await open();
+  assert.equal(await other.evaluate(() => kye.store.skip(kye.keys[11])), true);
+  await page.click('.box >> text="Skip"');
+  assert.match(await page.textContent('#note.on'), /no skip left/);
+  assert.equal(await skips(), 0);
+  // Neither the last level nor one of somebody else can be skipped, and erasing takes the skips too.
+  assert.equal(await page.evaluate(() => { for (const k of kye.keys.slice(0, 40)) kye.store.finish(k, 5000); return kye.store.canSkip(kye.keys[kye.keys.length - 1]) || kye.store.canSkip(null); }), false);
+  assert.equal(await skips(), 6);
+  await page.evaluate(() => kye.store.clear());
+  assert.deepEqual(await page.evaluate(() => [kye.store.skips, kye.store.skipped]), [0, []]);
+}]);
+
 jobs.push(['two tabs do not undo each other', 'chromium', {}, async ({ open }) => {
   const a = await open(), b = await open();
   await finishFirst(a);
@@ -914,6 +987,7 @@ async function tour(page, say, look) {
   await page.evaluate(() => { const s = document.querySelector('#help .scroll'); s.scrollTop = s.scrollHeight; });
   await look('help-end');
   await escape();
+  await page.evaluate(() => { for (const k of kye.keys.slice(1, 15)) kye.store.finish(k, 5000); });
   await page.click('[data-go=levels]');
   await look('levels');
   await page.fill('.search', 'no such level');
@@ -939,7 +1013,7 @@ async function tour(page, say, look) {
   await until(page, 'complete');
   await page.waitForTimeout(900);
   await look('complete');
-  await page.evaluate(() => { kye.playKey('first'); kye.world().fail('You ran out of lives!'); kye.world().state = 'playing'; kye.world().limit = 1; kye.world().running = true; });
+  await page.evaluate(() => { kye.playKey(kye.keys[16]); kye.world().fail('You ran out of lives!'); kye.world().state = 'playing'; kye.world().limit = 1; kye.world().running = true; });
   await until(page, 'failed');
   await page.waitForTimeout(900);
   await look('failed');
@@ -1006,7 +1080,7 @@ const fits = async (page, what, folder) => {
 // details of a report, the attribution, addresses and what stands alone as a number.
 const foreign = page => page.evaluate(mark => {
   const out = [], same = '[dir=auto]:not(h3):not(p):not(input), [lang="en"], #language option, #language-menu, .word, #level-name, #level-hint, [data-action], noscript';
-  const odd = t => /\p{L}/u.test(t) && !t.includes(mark) && !/^(Kye|Google|Discord|https:\/\/\S+|K64_…_K64|NAME \d|FIRST|Just for practice|The first level was for practice\.)$/.test(t);
+  const odd = t => /\p{L}/u.test(t) && !t.includes(mark) && !/^(Kye|Google|Discord|https:\/\/\S+|K64_…_K64|NAME \d|FIRST|Just for practice|The first level was for practice\.|Push things|See\?\s+Fun, isn't it!|BLOCKS2)$/.test(t);
   const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n; (n = walk.nextNode());) if (n.parentElement.offsetParent !== null && !n.parentElement.closest(same) && odd(n.data)) out.push(n.data);
   for (const e of document.querySelectorAll('[aria-label], [placeholder], [title]')) for (const a of ['aria-label', 'placeholder', 'title']) if (e.hasAttribute(a) && odd(e.getAttribute(a))) out.push(`${a}: ${e.getAttribute(a)}`);

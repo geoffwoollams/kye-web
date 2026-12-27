@@ -3,7 +3,7 @@ import { Keys } from './engine/keys.js';
 import { WIDTH, HEIGHT, parseLevel, canBeWon } from './engine/level.js';
 import { View, drawIcon } from './view/view.js';
 import { Clock, STEP } from './clock.js';
-import { Input } from './input.js';
+import { Input, calm } from './input.js';
 import * as sound from './sound.js';
 import { Store, readUnitySave, chosenLanguage, PER_SKIP } from './store.js';
 import { Account, NAMES, machine } from './account.js';
@@ -111,6 +111,7 @@ async function prepare(words) {
   input.onTyped = () => app.store.change(() => { app.store.settings.typed = { ...input.typed }; });
   input.askLayout();
   input.attach(canvas);
+  calm($('game'), 'touchend'); // around the board, where a quick tap can land as well
   input.attachPad($('pad'));
   wire();
   if (!app.store.imported) await importOld();
@@ -418,7 +419,7 @@ function pause() {
 
 function pauseScreen() {
   return h('section', { id: 'pause', class: 'screen center', role: 'dialog', 'aria-label': t('Paused') },
-    h('h2', { dir: 'auto' }, game.level.name || t('Paused')), h('p', { dir: 'auto' }, game.level.hint),
+    h('div', { class: 'plate' }, h('h2', { dir: 'auto' }, game.level.name || t('Paused')), game.level.hint && h('p', { dir: 'auto' }, game.level.hint)),
     h('div', { class: 'stack' },
       button(t('Resume'), 'green', resume, { 'data-first': true }),
       button(player ? t('Watch from the start') : t('Restart'), 'orange', restart),

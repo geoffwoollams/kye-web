@@ -32,6 +32,11 @@ const SWIPE = 0.05; // of the width of the window
 // Some browsers do not say what kind of pointer it is.
 const isMouse = e => e.pointerType !== 'touch' && e.pointerType !== 'pen';
 
+// Safari, and every browser on an iPhone, can zoom in on quick taps even where touch-action says not to.
+export function calm(element, ...types) {
+  for (const type of types) element.addEventListener(type, e => { if (e.cancelable && !e.target.closest('button')) e.preventDefault(); }, { passive: false });
+}
+
 export class Input {
   constructor(keys) {
     this.setKeys(keys);
@@ -122,6 +127,7 @@ export class Input {
 
     // Mouse: a click is one step that way, the right button makes Kye follow. Touch: a tap is one step, and a finger
     // that slides is held like a key, in the direction of its last move.
+    calm(board, 'touchstart', 'touchend');
     board.addEventListener('contextmenu', e => e.preventDefault());
     board.addEventListener('pointerdown', e => {
       if (!this.playing()) return;
@@ -185,6 +191,7 @@ export class Input {
     });
     pad.addEventListener('pointermove', e => { if (e.pointerId === id) { this.hold('thumb', at(e)); show(); } });
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(type, e => { if (e.pointerId === id) { id = null; this.hold('thumb', 0); show(); } });
+    calm(pad, 'touchstart', 'touchend');
     pad.addEventListener('contextmenu', e => e.preventDefault());
   }
 

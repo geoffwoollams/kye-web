@@ -128,6 +128,23 @@ for (const engine of ['chromium', 'firefox', 'webkit']) {
     await send('pointerup', p.x + 20, p.y + p.height / 2);
     await page.waitForTimeout(150);
     assert.deepEqual(await kye(), [x3 - 1, y3]);
+    // Real taps, quickly one after the other: each is a step, and the browser does nothing of its own with them.
+    await page.evaluate(() => { window.taps = []; addEventListener('touchend', e => window.taps.push(e.defaultPrevented || !e.cancelable)); });
+    const right = [b.x + b.width * 26.5 / 30, b.y + b.height * (19.5 - y3) / 20], [x4, y4] = await kye();
+    for (let i = 0; i < 4; i++) { await page.touchscreen.tap(...right); await page.waitForTimeout(100); }
+    await page.waitForTimeout(200);
+    assert.deepEqual(await kye(), [x4 + 4, y4], 'four quick taps');
+    for (let i = 0; i < 4; i++) { await page.touchscreen.tap(p.x + 20, p.y + p.height / 2); await page.waitForTimeout(100); }
+    await page.waitForTimeout(200);
+    assert.deepEqual(await kye(), [x4, y4], 'four quick taps on an arrow');
+    const bar = await page.locator('#title').boundingBox();
+    await page.touchscreen.tap(bar.x + bar.width / 2, bar.y + 5); // not close to a button, which Chromium would take it for
+    await page.touchscreen.tap(p.x - 10, p.y + 10);
+    assert.deepEqual(await page.evaluate(() => window.taps), Array(10).fill(true));
+    assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('game')).touchAction), 'manipulation');
+    await page.locator('#menu-button').tap();
+    await page.waitForFunction(() => document.getElementById('pause'));
+    assert.equal(await top(page), 'pause', 'buttons work as ever');
   }]);
 }
 

@@ -18,6 +18,7 @@
 :lang(ja) .b, :lang(ja) .tiles button, :lang(zh) .b, :lang(zh) .tiles button { word-break: keep-all; } /* a button's text is made smaller instead */
 h2, h3, #note, .stack .b, .tools .b { text-wrap: balance; }
 .inner p, .box p, .row span, .soft { text-wrap: pretty; }
+html, #game, .screen, .scroll { touch-action: manipulation; } /* no zoom from tapping twice */
 html, body { height: 100%; overflow: hidden; background: #c0c0c0; color: #222; }
 body { font: 700 16px/1.35 var(--font); -webkit-tap-highlight-color: transparent; overscroll-behavior: none; position: fixed; top: 0; right: 0; bottom: 0; left: 0; }
 button, input, select { font: inherit; color: inherit; }
@@ -101,6 +102,8 @@ a.b { display: inline-flex; align-items: center; justify-content: center; text-d
 .stack .b { font-size: 18px; }
 .center h2 { font-size: 30px; line-height: 1.2; text-align: center; margin-bottom: 6px; }
 .center > p { max-width: 560px; padding: 0 16px; margin-bottom: 16px; font-size: 18px; text-align: center; overflow-wrap: break-word; }
+.plate { flex: none; min-width: 280px; max-width: min(592px, 94vw); padding: 8px 18px 10px; margin-bottom: 14px; border-radius: 18px; background: #fff; box-shadow: 0 2px 14px rgba(0, 0, 0, .22); font-size: 18px; text-align: center; overflow-wrap: break-word; }
+.plate h2 { margin: 0; }
 .center.screen { overflow-y: auto; }
 .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-gap: 10px; }
 
@@ -263,7 +266,7 @@ a.b { display: inline-flex; align-items: center; justify-content: center; text-d
   #level-menu .box { width: 780px; padding: 12px 20px; } .rules { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: auto; } .rules .field { min-width: auto; grid-column: auto; } .rules select { width: auto; min-width: 100%; } .box h3 { margin-bottom: 8px; }
   .box .stack .b { min-height: 40px; padding: 4px 8px; font-size: 15px; }
   .texts { display: grid; grid-template-columns: 1fr 1fr 1fr; grid-gap: 0 10px; }
-  .center h2 { font-size: 22px; } .center > p { margin-bottom: 8px; font-size: 15px; }
+  .center h2 { font-size: 22px; } .center > p { margin-bottom: 8px; font-size: 15px; } .plate { padding: 4px 16px 6px; margin-bottom: 8px; font-size: 15px; }
   .result h2 { font-size: 30px; }
   .stack { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); width: 460px; } .stack > .pair { display: contents; }
   #items { max-height: 30vh; } #items button { width: 32px; height: 32px; padding: 3px; } #items button canvas { width: 26px; height: 26px; }

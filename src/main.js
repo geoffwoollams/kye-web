@@ -104,6 +104,9 @@ async function prepare(words) {
   view = new View(canvas, sheet);
   drawIcon($('diamonds').firstElementChild, sheet, 'diamond', 32);
   input.setKeys(app.store.settings.keys);
+  if (app.store.settings.typed) Object.assign(input.typed, app.store.settings.typed);
+  input.onTyped = () => app.store.change(() => { app.store.settings.typed = { ...input.typed }; });
+  input.askLayout();
   input.attach(canvas);
   input.attachPad($('pad'));
   wire();

@@ -145,7 +145,6 @@ export function openAny(app, then = level => app.play(level, 'link'), more) {
 // ---- Settings -----------------------------------------------------------------------------------------------------
 
 const actionNames = () => ({ up: t('Up'), down: t('Down'), left: t('Left'), right: t('Right'), restart: t('Restart'), next: t('Next level'), previous: t('Previous level'), pause: t('Menu') });
-const keyName = code => ({ ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Escape: 'Esc' }[code] || code.replace(/^Key|^Digit/, '').replace('Numpad', 'Num '));
 
 let install = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); install = e; });
@@ -173,12 +172,17 @@ function settingsScreen(app, waits) {
   let endKey = () => {};
   waits(() => endKey());
   const keyRows = h('div', {});
+  const codesOf = action => (s.keys && s.keys[action]) || DEFAULT_KEYS[action];
+  const keysOf = action => codesOf(action).map(c => app.input.nameOf(c)).join('  ') || t('No key');
+  let waiting = null; // the button that waits for a key
   const drawKeys = () => {
+    waiting = null;
     const names = actionNames();
     fill(keyRows, ...Object.keys(DEFAULT_KEYS).map(action => {
-      const codes = (s.keys && s.keys[action]) || DEFAULT_KEYS[action];
-      const b = button(codes.map(keyName).join('  ') || t('No key'), 'grey', () => {
+      const codes = codesOf(action);
+      const b = button(keysOf(action), 'grey', () => {
         endKey();
+        waiting = b;
         b.textContent = t('Press a key');
         b.dir = 'auto';
         b.focus();
@@ -209,6 +213,8 @@ function settingsScreen(app, waits) {
     }));
   };
   drawKeys();
+  // The keyboard may be another one than at the start.
+  app.input.askLayout().then(() => { for (const b of keyRows.querySelectorAll('button')) if (b !== waiting) b.textContent = keysOf(b.dataset.action); });
 
   const full = document.documentElement.requestFullscreen && button('', 'blue', () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}));
   const fullText = () => { full.textContent = document.fullscreenElement ? t('Leave full screen') : t('Full screen'); };

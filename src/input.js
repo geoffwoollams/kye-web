@@ -6,6 +6,18 @@ export const DEFAULT_KEYS = {
   up: ['ArrowUp', 'KeyW', 'Numpad8'], down: ['ArrowDown', 'KeyS', 'Numpad2'], left: ['ArrowLeft', 'KeyA', 'Numpad4'], right: ['ArrowRight', 'KeyD', 'Numpad6'],
   restart: ['KeyR'], next: ['KeyN'], previous: ['KeyP'], pause: ['Escape'],
 };
+const SIGNS = new Map([['ArrowUp', '↑'], ['ArrowDown', '↓'], ['ArrowLeft', '←'], ['ArrowRight', '→'], ['Escape', 'Esc']]);
+
+// What is printed on a key. printed: { code: the character it types }. Where letters of another script are typed, the key
+// has the Latin one as well, which the help speaks of; and digits are printed on keys that type something else.
+export function keyName(code, printed = {}) {
+  const typed = Object.prototype.hasOwnProperty.call(printed, code) ? String(printed[code]) : '', big = typed.toUpperCase();
+  const plain = SIGNS.get(code) || code.replace(/^Key|^Digit/, '').replace('Numpad', 'Num ');
+  if ([...typed].length !== 1 || !typed.trim() || SIGNS.has(code) || /^(Digit|Numpad)/.test(code)) return plain;
+  if (/^Key/.test(code) && /\p{L}/u.test(typed) && !/\p{Script=Latin}/u.test(typed)) return plain;
+  return [...big].length === 1 ? big : typed;
+}
+
 const DIRECTIONS = { up: UP, down: DOWN, left: LEFT, right: RIGHT };
 // Two directions at once: the sideways one wins.
 const DIAGONAL = { Numpad7: [UP, LEFT], Numpad9: [UP, RIGHT], Numpad1: [DOWN, LEFT], Numpad3: [DOWN, RIGHT] };
@@ -26,6 +38,24 @@ export class Input {
     this.toCell = () => ({ x: 0, y: 0 });
     this.pads = 0;
     this.padState = {};
+    this.layout = {}; // code -> character, if the browser knows the keyboard
+    this.typed = {};  // the same, from the keys that were pressed, where it isn't what the code says
+    this.onTyped = () => {};
+  }
+
+  nameOf(code) { return keyName(code, { ...this.typed, ...this.layout }); }
+
+  async askLayout() {
+    try { this.layout = Object.fromEntries(await navigator.keyboard.getLayoutMap()); } catch (e) { /* this browser doesn't tell */ }
+  }
+
+  learn({ code, key, ctrlKey, metaKey, altKey, shiftKey }) {
+    if (!code || ctrlKey || metaKey || altKey || [...key].length !== 1 || (shiftKey && !/\p{L}/u.test(key))) return;
+    const name = keyName(code, { [code]: key }), known = keyName(code, this.typed);
+    if (name === known) return;
+    if (name === keyName(code)) delete this.typed[code];
+    else this.typed[code] = name;
+    this.onTyped();
   }
 
   setKeys(keys) {
@@ -63,6 +93,7 @@ export class Input {
   }
 
   attach(board) {
+    addEventListener('keydown', e => this.learn(e), true);
     addEventListener('keydown', e => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const bits = DIAGONAL[e.code] && !this.map[e.code] ? DIAGONAL[e.code].reduce((b, d) => b | 1 << d, 0) : 0;

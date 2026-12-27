@@ -1,6 +1,7 @@
 import * as ui from './ui.js';
 import { h, button, fill } from './ui.js';
-import { drawIcon } from './view/view.js';
+import { drawIcon, drawSmall } from './view/view.js';
+import { parseLevel } from './engine/level.js';
 import { DEFAULT_KEYS } from './input.js';
 import { NAMES, machine } from './account.js';
 import * as share from './share.js';
@@ -10,21 +11,24 @@ import * as i18n from './i18n.js';
 import { t, tn, say, parts } from './i18n.js';
 import { THINGS } from './names.js';
 
+// The small picture of a level in a list. It says nothing that the name beside it doesn't.
+export const map = () => h('canvas', { class: 'map', width: 0, height: 0, 'aria-hidden': 'true' });
+
 // ---- The list of levels -------------------------------------------------------------------------------------------
 
 export function showLevels(app) {
   const { store, keys } = app, list = h('div', { class: 'inner' }), watched = new Set(replays.kept().map(r => r.key));
   const rows = keys.map((key, n) => {
     const text = app.levels[key], a = text.indexOf('\n'), title = text.slice(0, a), hint = text.slice(a + 1, text.indexOf('\n', a + 1));
-    const open = store.unlocked(key), best = store.best[key];
+    const open = store.unlocked(key), best = store.best[key], picture = map();
     const row = h('div', { class: 'level' + (open ? '' : ' locked') },
       h('button', { type: 'button', 'aria-disabled': open ? null : 'true', onclick: () => (store.unlocked(key) ? app.playKey(key) : ui.note(t('This level opens when you have finished the one before it.'))) },
-        h('span', { class: 'n' }, String(n + 1)),
+        h('span', { class: 'n' }, String(n + 1)), picture,
         h('span', { class: 't' }, h('b', { dir: 'auto' }, title), h('span', { dir: 'auto' }, hint)),
         h('span', { class: 'time' }, best ? ui.time(best) : open ? '' : h('span', { role: 'img', 'aria-label': t('Locked') }, '🔒'))),
       watched.has(key) && button(t('Replays'), 'pink', () => showReplays(app, key), { 'aria-label': t('Replays of {name}', { name: title }) }),
       open && button(t('Edit'), 'yellow', () => app.edit(key), { 'aria-label': t('Edit {name}', { name: title }) }));
-    return { row, find: `${n + 1} ${title} ${hint}`.toLowerCase(), key };
+    return { row, find: `${n + 1} ${title} ${hint}`.toLowerCase(), key, picture };
   });
   list.append(...rows.map(r => r.row));
   const none = h('p', { hidden: true }, t('No level found.'));
@@ -54,6 +58,7 @@ export function showLevels(app) {
   app.onAccount = () => { if (ui.current() && ui.current().element === s && open() > before) { ui.close(); showLevels(app); } };
   ui.open(s, { back: () => { app.onAccount = null; ui.close(); }, first: rows[at].row.firstElementChild });
   rows[at].row.scrollIntoView({ block: 'center' });
+  drawSmall(app.sheet, list.parentElement, rows.map(r => [r.row, r.picture, () => parseLevel(app.levels[r.key])]));
 }
 
 export function download(name, text) {
@@ -73,6 +78,7 @@ function ending(k) {
 // The replays kept in this browser, of one level or all.
 export function showReplays(app, key) {
   const list = h('div', { class: 'inner' });
+  let stop = () => {};
   const more = k => {
     const r = replays.fromCode(k.code), act = (text, look, what) => button(text, look, () => { ui.close(); what(); });
     if (!r) return replays.drop(k.code), draw();
@@ -88,12 +94,15 @@ export function showReplays(app, key) {
   };
   const draw = () => {
     const all = replays.kept().filter(k => !key || k.key === key);
-    fill(list, ...(all.length ? all.map(k => h('div', { class: 'level' },
+    const pictures = all.map(map);
+    fill(list, ...(all.length ? all.map((k, n) => h('div', { class: 'level' },
       h('button', { type: 'button', onclick: () => { const r = replays.fromCode(k.code); if (r) app.watch(r); else ui.note(t('This replay cannot be read.')); } },
-        h('span', { class: 't' }, h('b', { dir: 'auto' }, k.name || t('No name')), h('span', { class: 'when' }, ending(k))),
+        pictures[n], h('span', { class: 't' }, h('b', { dir: 'auto' }, k.name || t('No name')), h('span', { class: 'when' }, ending(k))),
         h('span', { class: 'time' }, ui.time(replays.milliseconds(k.steps)))),
       button(t('More'), 'yellow', () => more(k), { 'aria-label': t('More for {name}', { name: k.name }) })))
       : [h('p', {}, t('No replays yet. After a level, choose Save replay. A replay from somebody else can be opened under Levels, Open.'))]));
+    stop();
+    stop = drawSmall(app.sheet, list.parentElement, all.map((k, n) => [list.children[n], pictures[n], () => { const r = replays.fromCode(k.code); return r && r.level; }]));
     const b = s.querySelector('.level button') || s.querySelector('button');
     if (ui.current() && ui.current().element === s) b.focus();
   };
@@ -116,9 +125,12 @@ export function openAny(app, then = level => app.play(level, 'link'), more) {
     if (!levels.length) return ui.note(t('No level was found in it.'));
     ui.close();
     if (levels.length === 1) return then(levels[0]);
-    const s = ui.screen('file', tn(levels.length, '{n} level', '{n} levels'), {}, h('div', { class: 'scroll' }, h('div', { class: 'inner' }, levels.map((l, n) =>
-      h('div', { class: 'level' }, h('button', { type: 'button', onclick: () => { ui.close(); then(l); } }, h('span', { class: 'n' }, String(n + 1)), h('span', { class: 't' }, h('b', { dir: 'auto' }, l.name || t('No name')), h('span', { dir: 'auto' }, l.hint))))))));
-    return ui.open(s);
+    const pictures = levels.map(map), list = h('div', { class: 'inner' }, levels.map((l, n) =>
+      h('div', { class: 'level' }, h('button', { type: 'button', onclick: () => { ui.close(); then(l); } }, h('span', { class: 'n' }, String(n + 1)), pictures[n], h('span', { class: 't' }, h('b', { dir: 'auto' }, l.name || t('No name')), h('span', { dir: 'auto' }, l.hint))))));
+    const s = ui.screen('file', tn(levels.length, '{n} level', '{n} levels'), {}, h('div', { class: 'scroll' }, list));
+    ui.open(s);
+    drawSmall(app.sheet, list.parentElement, levels.map((l, n) => [list.children[n], pictures[n], () => l]));
+    return s;
   };
   // The editor takes the level of a replay.
   const play = replay => { ui.close(); if (more) then(replay.level); else app.watch(replay); };

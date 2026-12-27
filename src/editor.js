@@ -2,8 +2,8 @@ import * as ui from './ui.js';
 import { h, button } from './ui.js';
 import { KINDS, isWallCode } from './engine/items.js';
 import { WIDTH, HEIGHT, LONGEST_TIME, MOST_MOVES, WIDEST_SIGHT, countDiamonds, cleanOptions } from './engine/level.js';
-import { drawIcon, drawLevel } from './view/view.js';
-import { openAny, download } from './screens.js';
+import { drawIcon, drawLevel, drawSmall } from './view/view.js';
+import { openAny, download, map } from './screens.js';
 import { isLetter } from './input.js';
 import * as share from './share.js';
 import { t, tn, list as listed } from './i18n.js';
@@ -306,10 +306,12 @@ export class Editor {
   // The levels kept in this browser.
   mine() {
     const { store } = this.app, { mine } = store, list = h('div', { class: 'inner' });
+    let stop = () => {};
     const draw = () => {
+      const pictures = mine.map(map);
       list.textContent = '';
-      list.append(...(mine.length ? mine.map(m => h('div', { class: 'level' },
-        h('button', { type: 'button', onclick: () => { const l = share.fromLink(m.text); if (l) { ui.close(); this.replace(l); } } }, h('span', { class: 't' }, h('b', { dir: 'auto' }, m.name))),
+      list.append(...(mine.length ? mine.map((m, n) => h('div', { class: 'level' },
+        h('button', { type: 'button', onclick: () => { const l = share.fromLink(m.text); if (l) { ui.close(); this.replace(l); } } }, pictures[n], h('span', { class: 't' }, h('b', { dir: 'auto' }, m.name))),
         button(t('Delete'), 'orange', async () => {
           if (!await ui.ask(t('Delete the level?'), m.name, [[t('Keep'), 'green', false], [t('Delete'), 'orange', true]])) return;
           store.change(() => { const n = mine.findIndex(x => x.name === m.name); if (n >= 0) mine.splice(n, 1); });
@@ -317,9 +319,11 @@ export class Editor {
           const b = s.querySelector('button');
           if (b) b.focus();
         }))) : [h('p', {}, t('Nothing saved yet.'))]));
+      stop();
+      stop = drawSmall(this.app.sheet, list.parentElement, mine.map((m, n) => [list.children[n], pictures[n], () => share.fromLink(m.text)]));
     };
-    draw();
     const s = ui.screen('mine', t('My levels'), {}, h('div', { class: 'scroll' }, list));
+    draw();
     ui.open(s, { back: () => { ui.close(); this.resize(); } });
   }
 

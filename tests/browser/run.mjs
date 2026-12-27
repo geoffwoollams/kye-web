@@ -6,6 +6,7 @@ import * as playwright from 'playwright';
 import { serve } from './serve.mjs';
 
 const root = path.join(import.meta.dirname, '../..');
+const version = fs.readFileSync(path.join(root, 'src/version.txt'), 'utf8').trim();
 const shots = process.argv[2] === '-' ? '' : process.argv[2], only = process.argv[3] || '';
 let failed = 0, passed = 0;
 const browsers = {};
@@ -216,6 +217,7 @@ jobs.push(['editor: build, play, link, K64, file', 'chromium', { permissions: ['
   assert.equal(await page.textContent('#editor h2'), 'MYLEVEL');
   await page.click('#editor >> text="Open"');
   await page.click('text=My levels');
+  await page.waitForFunction(() => document.querySelector('#mine .level canvas.map').width > 0);
   await page.click('#mine .level button');
   assert.deepEqual(await page.evaluate(() => kye.editor.level.options), { time: 90, lives: 1, sight: 4 });
   await page.click('#editor >> text=Play');
@@ -511,6 +513,29 @@ jobs.push(['settings: keys, erase, full screen', 'chromium', {}, async ({ open }
   assert.equal(await again.evaluate(() => kye.world().kye.x), 2);
 }]);
 
+for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['small pictures of the levels', engine, { viewport: { width: 360, height: 640 } }, async ({ open }) => {
+  const page = await open();
+  // which rows have a picture, and whether it shows the level: walls all round, and something else in it than white
+  const drawn = () => page.evaluate(() => [...document.querySelectorAll('.screen:not([hidden]) .level')].flatMap((row, n) => {
+    const c = row.querySelector('canvas.map');
+    if (!c || !c.width) return [];
+    const at = (x, y) => c.getContext('2d').getImageData(x * 6 + 3, y * 6 + 3, 1, 1).data.slice(0, 3).join();
+    return [{ n, wall: at(0, 10) !== '255,255,255' && at(29, 10) !== '255,255,255', wide: c.getBoundingClientRect().width / c.getBoundingClientRect().height }];
+  }));
+  const settled = async want => { for (let i = 0; i < 100; i++) { const d = await drawn(); if (want(d)) return d; await page.waitForTimeout(50); } assert.fail('no pictures: ' + JSON.stringify(await drawn())); };
+  await page.evaluate(() => { document.getElementById('menu-button').click(); });
+  await page.click('#menu [data-go=levels]');
+  let list = await settled(d => d.length && d[0].n === 0);
+  assert(list.length < 60 && list.every(d => d.wall && Math.abs(d.wide - 1.5) < 0.05), JSON.stringify(list));
+  const count = await page.evaluate(() => document.querySelectorAll('#levels .level').length);
+  await page.evaluate(() => { document.querySelector('#levels .level:last-of-type').scrollIntoView(); });
+  list = await settled(d => d.length && d[0].n > 100 && d[d.length - 1].n === count - 1);
+  assert(list.length < 60);
+  await page.fill('.search', 'first');
+  await page.evaluate(() => { document.querySelector('#levels .scroll').scrollTop = 0; });
+  list = await settled(d => d.length && d[0].n === 0);
+}]);
+
 jobs.push(['controller', 'chromium', {}, async ({ open }) => {
   const page = await open();
   await page.evaluate(() => {
@@ -681,7 +706,7 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['events and b
   const got = async n => { for (let t = 0; t < 50 && events.length < n; t++) await page.waitForTimeout(50); return events.splice(0).sort((a, b) => a.event.localeCompare(b.event)); };
   let list = await got(3);
   assert.deepEqual(list.map(e => [e.event, e.level]), [['launch', undefined], ['level_complete', 'FIRST'], ['level_started', 'first']]);
-  assert(list.every(e => /^[0-9a-f]{32}$/.test(e.pid) && e.pid === list[0].pid && e.version === '3.1.0016'));
+  assert(list.every(e => /^[0-9a-f]{32}$/.test(e.pid) && e.pid === list[0].pid && e.version === version));
   assert.match(list[0].browser, { chromium: /Chrome \d+/, firefox: /Firefox \d+/, webkit: /Safari \d+/ }[engine]);
   assert(list[0].os && list[0].platform === 'Web' && list[1].time > 0 && !('cheats' in list[1]));
   await page.evaluate(() => { kye.store.change(() => { kye.store.settings.cheats = true; }); kye.playKey('first'); });
@@ -719,7 +744,7 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['events and b
   await until(page, 'help');
   assert.equal(reports[1].message, 'Rrr <b>stuck</b>');
   assert.equal(reports[1].contact, 'me');
-  assert.match(reports[1].details, /Version: 3\.1\.0016\nLevel: /);
+  assert.match(reports[1].details, new RegExp(`Version: ${version}\\nLevel: `));
 }]);
 
 for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['the letters of the player\'s keyboard', engine, {}, async ({ open, context }) => {

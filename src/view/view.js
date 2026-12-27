@@ -280,7 +280,32 @@ export function drawIcon(canvas, sheet, name, size) {
   ctx.drawImage(sheet, p.cells[0] % SHEET_COLUMNS * 16, (p.cells[0] / SHEET_COLUMNS | 0) * 16, 16, 16, -size / 2, -size / 2, size, size);
 }
 
-// A whole level as it is before it starts: the editor and the pictures in the level list.
+// Draws a whole level small on each canvas while its row is in sight or nearly, and lets go of it afterwards: hundreds
+// of rows then need neither the time nor the memory. rows: [row, canvas, () => level or null]
+export function drawSmall(sheet, scroll, rows) {
+  const of = new Map(rows.map(([row, canvas, level]) => [row, { canvas, level }]));
+  const whole = document.createElement('canvas');
+  whole.width = WIDTH * 16;
+  whole.height = HEIGHT * 16;
+  const seen = new IntersectionObserver(list => {
+    for (const { target, isIntersecting } of list) {
+      const { canvas, level } = of.get(target);
+      if (!isIntersecting) { canvas.width = canvas.height = 0; continue; }
+      const l = canvas.width ? null : level();
+      if (!l) continue;
+      drawLevel(whole.getContext('2d'), sheet, l, 16);
+      canvas.width = WIDTH * 6;
+      canvas.height = HEIGHT * 6;
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(whole, 0, 0, canvas.width, canvas.height);
+    }
+  }, { root: scroll, rootMargin: '400px 0px' });
+  for (const row of of.keys()) seen.observe(row);
+  return () => seen.disconnect();
+}
+
+// A whole level as it is before it starts: the editor and the pictures in the lists.
 export function drawLevel(ctx, sheet, level, size, only) {
   ctx.imageSmoothingEnabled = size >= 16 ? false : true;
   for (let y = 0; y < HEIGHT; y++) {

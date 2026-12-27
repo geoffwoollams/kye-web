@@ -11,6 +11,7 @@ import { World } from '../../src/engine/world.js';
 import * as replays from '../../src/replay.js';
 import { Motion } from '../../src/view/motion.js';
 import { Keys, RIGHT } from '../../src/engine/keys.js';
+import { keyName, Input } from '../../src/input.js';
 
 const text = fs.readFileSync(path.join(import.meta.dirname, '../../src/data/levels.txt'), 'utf8').replace(/^=/, '');
 const levels = text.split('\n=').map(t => ({ key: t.slice(0, t.indexOf('\n')), level: parseLevel(t.slice(t.indexOf('\n') + 1)) }));
@@ -255,6 +256,45 @@ test('hostile levels become harmless', () => {
   }
   for (const bad of ['', '1', 'A'.repeat(9000), '1\n2\n3', 'K64__K64', 'K64_AAAA_K64']) { share.fromLink(bad); share.fromK64(bad); share.fromFile(share.toBytes(bad)); }
   assert.deepEqual(share.fromFile(share.toBytes('99999999\n' + levelText(l))).length, 1);
+});
+
+test('names in every script survive every way to pass on a level', () => {
+  const long = 'ด่านของฉัน '.repeat(40), pairs = 'a' + '😀'.repeat(200);
+  for (const name of ['МОЙ УРОВЕНЬ', 'マイステージ', 'ด่านของฉัน', 'मेरा स्तर क्ष', 'مرحلتي ١', '내 레벨', '我的關卡', 'MÀN CỦA TÔI', 'MIŃ PÓŁ ŻÓŁĆ', 'Seviyem İıĞş', 'TŌKU TAUMATA', 'Ça & là: œ', '😀 x', long, pairs]) {
+    const l = share.clean({ ...levels[0].level, name, hint: name + ' 2', message: '3 ' + name }), options = { time: 90 };
+    if (name.length < 200) assert.deepEqual([l.name, l.hint, l.message], [name, name + ' 2', '3 ' + name]);
+    assert(!/[\ud800-\udbff]$/.test(l.name) && !/\ufffd/.test(share.fromBytes(share.toBytes(l.name))), 'no half characters');
+    assert.deepEqual(share.fromLink(share.toLink({ ...l, options })), { ...l, options });
+    assert.deepEqual(share.fromK64(share.toK64({ ...l, options })), { ...l, options });
+    assert.deepEqual(share.fromFile(share.toBytes(share.toK64(l) + '\n')), [l]);
+    assert.deepEqual(share.fromFile(share.toBytes(share.toFile([l, l]))), [l, l]);
+    const w = new World(l, replays.seeded(5)), rec = new replays.Recorder(5), i = { x: 1, y: 0, down: true };
+    rec.add(i, w);
+    w.step(i);
+    assert.deepEqual(replays.fromText(replays.toText(rec.done(w, ''))).level, l);
+    assert(share.toBytes(share.fileName(l.name)).length <= 180);
+  }
+  assert.deepEqual(['ด่านของฉัน', 'मेरा स्तर', 'МОЙ УРОВЕНЬ', 'a/b\\c:*?"<>|.', '../..', ''].map(share.fileName), ['ด่านของฉัน', 'मेरा स्तर', 'МОЙ УРОВЕНЬ', 'abc', 'level', 'level']);
+});
+
+test('keys are called what is printed on them', () => {
+  assert.deepEqual(['KeyW', 'ArrowUp', 'Escape', 'Numpad8', 'Digit1', 'Comma'].map(c => keyName(c)), ['W', '↑', 'Esc', 'Num 8', '1', 'Comma']);
+  const french = { KeyW: 'z', KeyA: 'q', Digit1: '&', Numpad8: '8', Semicolon: 'm', Escape: 'x' };
+  assert.deepEqual(['KeyW', 'KeyA', 'KeyS', 'Digit1', 'Numpad8', 'Semicolon', 'Escape'].map(c => keyName(c, french)), ['Z', 'Q', 'S', '1', 'Num 8', 'M', 'Esc']);
+  assert.deepEqual([keyName('KeyW', { KeyW: 'ц' }), keyName('Semicolon', { Semicolon: 'ж' }), keyName('Minus', { Minus: 'ß' }), keyName('KeyE', { KeyE: 'Dead' }), keyName('constructor')], ['W', 'Ж', 'ß', 'E', 'constructor']);
+  const input = new Input();
+  let told = 0;
+  input.onTyped = () => told++;
+  input.learn({ code: 'KeyD', key: 'd' });
+  input.learn({ code: 'KeyW', key: 'z' });
+  input.learn({ code: 'KeyW', key: 'Z', shiftKey: true });
+  input.learn({ code: 'KeyA', key: 'q', ctrlKey: true });
+  input.learn({ code: 'Comma', key: '?', shiftKey: true });
+  assert.deepEqual([input.typed, told, input.nameOf('KeyW'), input.nameOf('KeyA')], [{ KeyW: 'Z' }, 1, 'Z', 'A']);
+  input.layout = { KeyW: 'w' };
+  assert.equal(input.nameOf('KeyW'), 'W', 'the browser knows better');
+  input.learn({ code: 'KeyW', key: 'w' });
+  assert.deepEqual([input.typed, told], [{}, 2]);
 });
 
 await import('./texts.mjs');

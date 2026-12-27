@@ -722,6 +722,77 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['events and b
   assert.match(reports[1].details, /Version: 3\.1\.0016\nLevel: /);
 }]);
 
+for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['the letters of the player\'s keyboard', engine, {}, async ({ open, context }) => {
+  const press = (page, code, key) => page.evaluate(([code, key]) => { for (const type of ['keydown', 'keyup']) document.activeElement.dispatchEvent(new KeyboardEvent(type, { code, key, bubbles: true, cancelable: true })); }, [code, key]);
+  await context.addInitScript(() => Object.defineProperty(navigator, 'keyboard', { configurable: true, value: undefined }));
+  const page = await open(), shown = p => p.evaluate(() => ['up', 'left'].map(a => document.querySelector(`[data-action=${a}]`).textContent));
+  await press(page, 'KeyW', 'z');
+  await page.click('[data-go=settings]');
+  assert.deepEqual(await shown(page), ['↑  Z  Num 8', '←  A  Num 4'], 'from what was typed');
+  await page.click('[data-action=left]');
+  await press(page, 'KeyA', 'q');
+  assert.equal((await shown(page))[1], 'Q');
+  await page.close();
+  const again = await open();
+  await again.click('[data-go=settings]');
+  assert.deepEqual(await shown(again), ['↑  Z  Num 8', 'Q'], 'known the next time');
+  await play(again, board('  K', '', '*'));
+  await press(again, 'KeyA', 'q');
+  await again.waitForFunction(() => kye.world().kye.x === 2);
+  await again.evaluate(() => Object.defineProperty(navigator, 'keyboard', { value: { getLayoutMap: async () => new Map([['KeyW', 'w'], ['KeyA', 'a'], ['Escape', 'x']]) } }));
+  await again.keyboard.press('Escape');
+  await again.click('#pause >> text=Settings');
+  await again.waitForFunction(() => document.querySelector('[data-action=up]').textContent === '↑  W  Num 8');
+  assert.deepEqual(await shown(again), ['↑  W  Num 8', 'A'], 'from the browser');
+}]);
+
+jobs.push(['a level with a name in another script', 'chromium', { acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] }, async ({ open }) => {
+  const page = await open(), button = (where, text) => page.click(`${where} >> text="${text}"`);
+  const download = async (where, text) => (await Promise.all([page.waitForEvent('download'), button(where, text)]))[0];
+  await page.click('[data-go=editor]');
+  for (const name of ['МОЙ УРОВЕНЬ', 'マイステージ', 'ด่านของฉัน', 'مرحلتي', 'मेरा स्तर']) {
+    await page.evaluate(() => { kye.editor.pick('kye'); kye.editor.put({ x: 5, y: 5 }, 'put'); kye.editor.pick('diamond'); kye.editor.put({ x: 6, y: 5 }, 'put'); });
+    await button('#editor', 'Level options');
+    await page.getByLabel('Name').fill(name);
+    await button('#level-menu', 'Copy a link');
+    const link = await page.evaluate(() => navigator.clipboard.readText());
+    await button('#level-menu', 'Copy as K64');
+    const k64 = await page.evaluate(() => navigator.clipboard.readText());
+    await button('#level-menu', 'Done');
+    await button('#editor', 'Save');
+    const files = [await download('#save', 'Save as .k64')];
+    await button('#editor', 'Save');
+    files.push(await download('#save', 'Save as .kye (older format)'));
+    assert.deepEqual(files.map(f => f.suggestedFilename()), [name + '.k64', name + '.kye']);
+    await button('#editor', 'Save');
+    await button('#save', 'Keep in this browser');
+    await button('#editor', 'New');
+    const back = async (what, get) => { await button('#editor', 'Open'); await get(); await page.waitForFunction(() => kye.editor.level && kye.editor.level.name !== 'MYLEVEL'); assert.equal(await page.textContent('#editor h2'), name, what); await button('#editor', 'New'); };
+    for (const f of files) await back(f.suggestedFilename(), async () => { const [c] = await Promise.all([page.waitForEvent('filechooser'), button('.box', 'Choose a file')]); await c.setFiles(await f.path()); });
+    for (const text of [link, k64]) await back('text', async () => { await page.fill('.box input', text); await button('.box', 'Open'); });
+    await back('kept', async () => { await button('.box', 'My levels'); await page.locator('#mine .level button', { hasText: name }).first().click(); });
+    const other = await open(link.slice(link.indexOf('#')));
+    await until(other, 'game');
+    assert.equal(await other.textContent('#level-name'), name);
+    await other.keyboard.press('ArrowRight');
+    await until(other, 'complete');
+    await other.click('#complete >> text="Save replay"');
+    await other.click('#complete >> text="Levels"');
+    await other.click('#levels >> text="Replays"');
+    assert.equal(await other.textContent('#replays .level b'), name);
+    await other.locator('#replays >> text="More"').first().click();
+    const [replay] = await Promise.all([other.waitForEvent('download'), other.click('.box >> text="Save as a file"')]);
+    assert.match(replay.suggestedFilename(), new RegExp(`^${name} 00-\\d\\d\\.kyereplay$`));
+    await other.keyboard.press('Escape');
+    await other.click('#levels >> text="Open"');
+    const [c] = await Promise.all([other.waitForEvent('filechooser'), other.click('.box >> text="Choose a file"')]);
+    await c.setFiles(await replay.path());
+    await until(other, 'game');
+    assert.equal(await other.textContent('#level-name'), name);
+    await other.close();
+  }
+}]);
+
 // ---- Every screen, in different sizes and languages ------------------------------------------------------------------
 
 const texts = JSON.parse(fs.readFileSync(path.join(root, 'src/i18n/texts.json'), 'utf8'));
@@ -861,6 +932,8 @@ const fits = async (page, what, folder) => {
     const seen = [...document.querySelectorAll('button, canvas, h2, h3, input, select, .b, .field, .row > span, #time, #moves, #lives, #diamonds, #note.on')].filter(e => e.offsetParent !== null && !e.closest('.rain'));
     return seen.filter(e => {
       const r = e.getBoundingClientRect(), wide = r.left < -1 || r.right > innerWidth + 1;
+      if (e.style.overflowWrap === 'anywhere') return true; // a word is broken
+      if (e.tagName === 'SELECT') { const has = e.offsetWidth; e.style.width = 'max-content'; const need = e.offsetWidth; e.style.width = ''; if (need > has + 1) return true; }
       return r.width && (wide || (!e.closest('.scroll, #items, .box') && (r.top < -1 || r.bottom > innerHeight + 1)) || (/^(BUTTON|H2|H3|A|LABEL|SPAN)$/.test(e.tagName) && !e.matches('.level > button, #menu-button') && !e.matches('#editor h2') && e.scrollWidth > e.clientWidth + 1));
     }).map(e => `${e.tagName} ${e.id || e.className}: ${e.textContent}`);
   });

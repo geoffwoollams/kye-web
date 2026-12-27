@@ -91,6 +91,16 @@ export function fit(root) {
     while (e.scrollWidth > e.clientWidth && size > 11) e.style.fontSize = (size -= 1) + 'px';
     if (e.scrollWidth > e.clientWidth) e.style.overflowWrap = 'anywhere';
   }
+  // A list shows one line only: it gets two columns if its longest choice doesn't fit in one.
+  for (const e of root.querySelectorAll('.rules select')) {
+    const { style, parentElement: label } = e;
+    label.classList.remove('wide');
+    if (!label.clientWidth) continue;
+    style.width = 'max-content';
+    const need = e.offsetWidth;
+    style.width = '';
+    label.classList.toggle('wide', need > label.clientWidth);
+  }
 }
 const fitAll = () => { for (const s of stack) fit(s.element); };
 addEventListener('resize', fitAll);

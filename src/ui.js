@@ -149,7 +149,7 @@ export function steer(way) {
     active.dispatchEvent(new Event('change', { bubbles: true }));
     return;
   }
-  const all = [...top.element.querySelectorAll('button:not(:disabled):not([aria-disabled=true]), input, select, textarea, a[href]')].filter(e => e.offsetParent !== null);
+  const all = [...top.element.querySelectorAll('button:not(:disabled):not([aria-disabled=true]), input, select:not(#language-menu), textarea, a[href]')].filter(e => e.offsetParent !== null);
   if (!active || !all.includes(active)) { if (all[0]) all[0].focus(); return; }
   const a = active.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
   const across = way === 'left' || way === 'right', sign = way === 'left' || way === 'up' ? -1 : 1;
@@ -203,7 +203,7 @@ export function attachPointer() {
     x = e.clientX;
     y = e.clientY;
     if (e.buttons || !current() || writes(document.activeElement)) return;
-    const over = e.target.closest && e.target.closest('button:not(:disabled):not([aria-disabled=true]), a[href], select, input[type=range]');
+    const over = e.target.closest && e.target.closest('button:not(:disabled):not([aria-disabled=true]), a[href], select:not(#language-menu), input[type=range]');
     if (over && over !== document.activeElement && current().element.contains(over) && !over.closest('#editor')) over.focus({ preventScroll: true });
   });
   addEventListener('focusout', e => {

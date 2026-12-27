@@ -110,12 +110,14 @@ export class Account {
   async signOut(everywhere) {
     if (!await this.sync()) return false;
     await this.post('logout', { everywhere: !!everywhere });
+    this.report('user_signedout', { reason: everywhere ? 'everywhere' : 'this device' });
     this.gone();
     return true;
   }
 
   async remove() {
     await this.post('delete', { confirm: 'delete' });
+    this.report('account_deleted');
     this.user = null; // progress stays on this device
     this.store.change(() => { this.store.owner = ''; });
     this.csrf = null;
@@ -134,10 +136,12 @@ export class Account {
     this.changed();
   }
 
-  // Events wait until the server has said where they go, or until there is a connection again.
+  // Events wait until the server has said where they go, or until there is a connection again. Until then it isn't
+  // known either whether the player is signed in.
   report(event, data) {
     if (this.reached && !this.events) return;
-    if (this.waiting.push(JSON.stringify({ pid: this.store.pid, event, version: VERSION, ...data })) > 50) this.waiting.shift();
+    const known = this.reached || this.user;
+    if (this.waiting.push({ pid: this.store.pid, event, version: VERSION, ...data, ...(known && { signedin: !!this.user }) }) > 50) this.waiting.shift();
     if (this.reached) this.flush();
   }
 
@@ -145,9 +149,10 @@ export class Account {
     const list = this.waiting;
     this.waiting = [];
     if (!this.events) return;
-    for (const body of list) {
-      fetch(this.events, { method: 'POST', keepalive: true, credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body })
-        .catch(() => { if (this.waiting.length < 50) this.waiting.push(body); });
+    for (const one of list) {
+      const all = { signedin: !!this.user, ...one };
+      fetch(this.events, { method: 'POST', keepalive: true, credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(all) })
+        .catch(() => { if (this.waiting.length < 50) this.waiting.push(all); });
     }
   }
 

@@ -74,6 +74,12 @@ button:disabled { opacity: .45; cursor: default; }
 .screen > .scroll { flex: 1; min-height: 0; width: 100%; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 .inner { max-width: 720px; margin: 0 auto; padding: 14px 16px 40px; }
 #menu, .center { justify-content: center; }
+#language-place { position: absolute; top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); display: flex; align-items: center; }
+#language-place svg { position: absolute; left: 12px; width: 22px; height: 22px; fill: none; stroke: #444; stroke-width: 1.8; pointer-events: none; }
+#language-menu { height: 44px; max-width: 240px; padding: 0 10px 0 42px; border: 0; border-radius: 22px; background: rgba(255, 255, 255, .8); box-shadow: 0 0 0 2px #bbb; text-overflow: ellipsis; cursor: pointer; field-sizing: content; }
+[dir=rtl] #language-place { right: auto; left: calc(10px + env(safe-area-inset-left)); }
+[dir=rtl] #language-place svg { left: auto; right: 12px; }
+[dir=rtl] #language-menu { padding: 0 42px 0 10px; }
 .kye { flex: 0 1 200px; width: 200px; max-height: 32vh; min-height: 60px; margin-bottom: 24px; background: url("assets/kye.svg") center / contain no-repeat; }
 .tiles { display: grid; grid-template-columns: repeat(3, minmax(88px, 132px)); grid-gap: 16px; padding: 0 12px; }
 [data-go=play] { grid-column: span 2; }
@@ -232,6 +238,7 @@ a.b { display: inline-flex; align-items: center; justify-content: center; text-d
 @media (max-width: 480px) and (max-height: 620px) {
   .texts { display: grid; grid-template-columns: 1fr 1fr; grid-gap: 0 10px; } .texts .field:last-child { grid-column: span 2; margin-top: 0; }
   #level-menu .box { padding: 12px 16px; }
+  .kye { max-height: 24vh; }
   #level-menu h3 { margin-bottom: 4px; }
   #level-menu .b { padding: 8px 9px; font-size: 14px; }
 }

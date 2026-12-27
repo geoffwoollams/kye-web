@@ -177,7 +177,11 @@ function settingsScreen(app, waits) {
   const row = (title, small, control) => h('label', { class: 'row' }, h('span', {}, title, small && h('small', {}, small)), control);
   const choose = (name, now, options) => h('select', { onchange: e => set(name, e.target.value) }, options.map(([v, text]) => h('option', { value: v, selected: v === now }, text)));
 
-  const check = (name, title, small) => row(title, small, h('input', { type: 'checkbox', checked: !!s[name], onchange: e => { set(name, e.target.checked || undefined); cheats.hidden = !s.cheats; } }));
+  const check = (name, title, small) => row(title, small, h('input', { type: 'checkbox', checked: !!s[name], onchange: e => {
+    set(name, e.target.checked || undefined);
+    cheats.hidden = !s.cheats;
+    app.account.report(e.target.checked ? 'cheats_enabled' : 'cheats_disabled', { reason: { cheats: 'main switch', unlock: 'unlock all levels', lives: 'unlimited lives', god: 'god mode' }[name] });
+  } }));
   const cheats = h('div', { id: 'cheats', hidden: !s.cheats },
     check('unlock', t('Unlock all levels'), ''), check('lives', t('Unlimited lives'), t('Times are not kept.')), check('god', t('God mode'), t('Nothing kills Kye. Times are not kept.')));
 
@@ -253,6 +257,7 @@ function settingsScreen(app, waits) {
     h('p', { class: 'soft' }, app.account.user ? t('Best times are kept in this browser and in your account.') : t('Best times are kept in this browser.')),
     !app.account.user && button(t('Erase progress'), 'orange', async () => {
       if (await ui.ask(t('Erase progress?'), t('All best times on this device will be erased, and the levels will be locked again.'), [[t('Keep'), 'green', false], [t('Erase'), 'orange', true]])) {
+        app.account.report('reset_progress', { level: app.store.highest });
         app.store.clear();
         ui.note(t('Progress erased.'));
       }
@@ -285,6 +290,7 @@ export function showHelp(app) {
     h('h3', {}, t('About')),
     h('p', {}, t('Kye was created by Colin Garbutt in 1992, who also drew its pictures. Many thanks to him. The levels are by Colin Garbutt and the players who have made and shared them since; their names are in the levels.')),
     app.account.events && h('p', {}, t('The game tells this site when it is started and when a level is started, restarted, finished (with the time) or lost (with the reason), whether it was chosen at random, and whether cheats are on, together with a random number for this browser, the game\'s version and the kind of browser and system.')),
+    app.account.events && h('p', {}, t('It also tells when you leave a level, erase your progress, switch a cheat on or off, change the language, open the editor, pass a level on, open a link, watch a replay or install the game, and when you make an account, sign in or out, or delete the account. With that it sends the language of the game and whether you are signed in, but not to which account.')),
     app.account.replays && h('p', {}, t('When you finish a level for the first time or beat your best time, without cheats, the replay is sent to this site: the level, when it was played, and every move. The ten fastest of each level are kept, without a name but with a code made from the random number of this browser, and may be used for level completion videos on our YouTube channel. They are not part of an account and stay when it is deleted.')),
     h('p', {}, t('Kye for the web, version {version}.', { version: VERSION }), ' ', h('bdi', { dir: 'ltr', lang: 'en' }, 'Copyright (C) 2026 Geoff Woollams.'), ' ',
       parts(t('This program comes with absolutely no warranty. It is free software under the GNU General Public License, version 3 or later, and you are welcome to share it under its conditions: {licence}, {notice}, {others}.'),

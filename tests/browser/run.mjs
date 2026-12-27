@@ -705,6 +705,7 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['events and b
   late();
   const got = async n => { for (let t = 0; t < 50 && events.length < n; t++) await page.waitForTimeout(50); return events.splice(0).sort((a, b) => a.event.localeCompare(b.event)); };
   let list = await got(3);
+  assert.deepEqual([list[0].reason, ...list.map(e => e.signedin)], ['en', false, false, false]);
   assert.deepEqual(list.map(e => [e.event, e.level]), [['launch', undefined], ['level_complete', 'FIRST'], ['level_started', 'first']]);
   assert(list.every(e => /^[0-9a-f]{32}$/.test(e.pid) && e.pid === list[0].pid && e.version === version));
   assert.match(list[0].browser, { chromium: /Chrome \d+/, firefox: /Firefox \d+/, webkit: /Safari \d+/ }[engine]);
@@ -987,7 +988,7 @@ const fits = async (page, what, folder) => {
 // Text and labels without the mark, apart from what is the same in every language: names, hints and keys, the
 // details of a report, the attribution, addresses and what stands alone as a number.
 const foreign = page => page.evaluate(mark => {
-  const out = [], same = '[dir=auto]:not(h3):not(p):not(input), [lang="en"], #language option, .word, #level-name, #level-hint, [data-action], noscript';
+  const out = [], same = '[dir=auto]:not(h3):not(p):not(input), [lang="en"], #language option, #language-menu, .word, #level-name, #level-hint, [data-action], noscript';
   const odd = t => /\p{L}/u.test(t) && !t.includes(mark) && !/^(Kye|Google|Discord|https:\/\/\S+|K64_…_K64|NAME \d|FIRST|Just for practice|The first level was for practice\.)$/.test(t);
   const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n; (n = walk.nextNode());) if (n.parentElement.offsetParent !== null && !n.parentElement.closest(same) && odd(n.data)) out.push(n.data);
@@ -1077,6 +1078,107 @@ if (Object.keys(real).length) jobs.push(['every language without a network, and 
   await away.reload();
   await away.waitForFunction(l => document.documentElement.lang === l, Object.keys(real).at(-1));
   assert.equal(await away.evaluate(() => performance.getEntriesByType('resource').filter(r => r.name.endsWith('.json')).length), 1);
+}]);
+
+for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['what else is told', engine, { serviceWorkers: 'block', locale: 'en' }, async ({ open, context, site }) => {
+  const events = [];
+  let user = null;
+  await context.route('**/api/session.php', r => r.fulfill({ json: { user, providers: ['google', 'discord'], csrf: null, events: '/log.php' } }));
+  await context.route('**/api/{sync,logout,delete}.php', r => r.fulfill({ json: { ok: true, levels: {}, last: null } }));
+  await context.route('**/log.php', r => { const e = r.request().postDataJSON(); events.push([e.event, e.level, e.reason, e.signedin]); return r.fulfill({ body: 'ok' }); });
+  const page = await open();
+  const told = async (what, ...want) => {
+    for (let t = 0; t < 60 && events.length < want.length; t++) await page.waitForTimeout(50);
+    await page.waitForTimeout(100);
+    const order = l => l.map(e => JSON.stringify([...e, ...Array(4)].slice(0, 4).map(v => v ?? null))).sort();
+    assert.deepEqual(order(events.splice(0)), order(want.map(e => (e.length < 4 ? [...e, ...Array(3 - e.length), false] : e))), what);
+  };
+  await told('start', ['launch', undefined, 'en']);
+
+  // Leaving a level.
+  await page.click('[data-go=play]');
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Escape');
+  await page.click('#pause >> text="Main menu"');
+  await told('to the menu', ['level_started', 'first'], ['level_quit', 'FIRST']);
+  await finishFirst(page);
+  await page.click('#complete >> text="Main menu"');
+  await told('a finished level is not given up', ['level_started', 'first'], ['level_complete', 'FIRST']);
+  await page.evaluate(() => { kye.playKey('first'); });
+  await page.evaluate(() => { kye.playKey('second'); });
+  await told('for another level', ['level_started', 'first'], ['level_quit', 'FIRST'], ['level_started', 'second']);
+  await page.evaluate(() => { dispatchEvent(new Event('pagehide')); });
+  await told('closing the page', ['level_quit', 'SECOND']);
+  await page.evaluate(() => { kye.toMenu(); });
+
+  // Settings.
+  await page.click('[data-go=settings]');
+  const switches = page.locator('#settings input[type=checkbox]');
+  await switches.nth(0).check();
+  await switches.nth(3).check();
+  await switches.nth(3).uncheck();
+  await switches.nth(0).uncheck();
+  await told('cheats', ['cheats_enabled', undefined, 'main switch'], ['cheats_enabled', undefined, 'god mode'], ['cheats_disabled', undefined, 'god mode'], ['cheats_disabled', undefined, 'main switch']);
+  await page.click('text="Erase progress"');
+  await page.click('.box >> text="Erase"');
+  await told('progress', ['reset_progress', 'second']);
+  await page.keyboard.press('Escape');
+
+  // The editor, links and replays.
+  await page.click('[data-go=editor]');
+  await page.keyboard.press('k');
+  await told('the editor', ['editor_opened'], ['level_shared', undefined, 'text']);
+  await page.evaluate(() => { kye.toMenu(); });
+  await page.evaluate(() => { location.hash = '#level=xx'; });
+  await told('a broken link', ['link_opened', undefined, 'level, not readable']);
+  await page.evaluate(() => { dispatchEvent(new Event('appinstalled')); });
+  await told('installed', ['game_installed']);
+
+  // Signing in and out.
+  user = { id: 'me', name: 'Me', providers: ['google'], contact: '' };
+  const back = async hash => { await page.goto('about:blank'); await page.goto(`http://localhost:${site.port}/game/${hash}`); await page.waitForFunction(() => window.kye && kye.account && kye.account.reached && !location.hash); };
+  await back('#signin=ok&by=google&new=1');
+  await told('a new account', ['launch', undefined, 'en', true], ['user_registered', undefined, 'Google', true]);
+  await back('#signin=ok&by=discord');
+  await told('again', ['launch', undefined, 'en', true], ['user_signedin', undefined, 'Discord', true]);
+  await back('#signin=ok&by=discord&link=1');
+  await told('one more way to sign in', ['launch', undefined, 'en', true]);
+  await page.evaluate(() => kye.account.signOut(false));
+  await told('signed out', ['user_signedout', undefined, 'this device', true]);
+  await page.evaluate(() => kye.account.load());
+  await page.evaluate(() => kye.account.remove());
+  await told('deleted', ['account_deleted', undefined, undefined, true]);
+  user = null;
+  await back('#signin=cancelled&by=google');
+  await told('cancelled', ['launch', undefined, 'en'], ['signin_failed', undefined, 'cancelled, Google']);
+  await back('#signin=failed');
+  await told('failed', ['launch', undefined, 'en'], ['signin_failed', undefined, 'failed']);
+}]);
+
+for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['the language on the main menu', engine, { locale: 'en', serviceWorkers: 'block' }, async ({ open, context }) => {
+  const events = [];
+  await account(context);
+  await context.route('**/log.php', r => { events.push(r.request().postDataJSON()); return r.fulfill({ body: 'ok' }); });
+  await speak(context, MADE, 'de');
+  const page = await open();
+  assert.equal(await page.inputValue('#language-menu'), 'en');
+  // The arrow keys stay with the buttons, where nothing is changed by accident.
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.go), 'play');
+  await page.selectOption('#language-menu', 'ar');
+  await page.waitForFunction(() => document.documentElement.dir === 'rtl');
+  const box = await page.locator('#language-place').boundingBox();
+  assert(box.x < 20 && box.y < 20, 'top left where the language runs to the left');
+  assert.equal(await page.textContent('[data-go=levels]'), MADE.ar.Levels);
+  await page.click('[data-go=settings]');
+  assert.equal(await page.inputValue('#language'), 'ar');
+  await page.selectOption('#language', 'en');
+  await page.waitForFunction(() => document.documentElement.dir === 'ltr');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.inputValue('#language-menu'), 'en');
+  for (let t = 0; t < 40 && events.length < 3; t++) await page.waitForTimeout(50);
+  assert.deepEqual(events.filter(e => e.event === 'language_changed').map(e => e.reason), ['en to ar', 'ar to en']);
 }]);
 
 const account = context => context.route('**/api/session.php', r => r.fulfill({ json: { user: null, providers: ['google', 'discord'], csrf: null, events: '/log.php', replays: true } }));

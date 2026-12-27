@@ -6,8 +6,8 @@ namespace Kye;
 require __DIR__ . '/lib/app.php';
 require __DIR__ . '/lib/signin.php';
 
-/** Finishes the sign-in that this request belongs to and says how it went. */
-function finish(): string
+/** Finishes the sign-in that this request belongs to and says how it went. $about: what more the game is told. */
+function finish(string &$about): string
 {
     $state = $_GET['state'] ?? null;
     $browser = $_COOKIE[SIGN_IN_COOKIE] ?? null;
@@ -23,6 +23,7 @@ function finish(): string
     if ($begun === null) {
         throw new SignInFailed('state');
     }
+    $about = '&by=' . $begun['provider'] . ($begun['link_user_id'] === null ? '' : '&link=1');
     set_cookie(SIGN_IN_COOKIE, '', 0, config()['base'] . 'api/');
 
     if (isset($_GET['error'])) {
@@ -39,7 +40,8 @@ function finish(): string
 
     [$subject, $name, $email] = who_signed_in($begun['provider'], $code, $begun['verifier'], $begun['nonce']);
     if ($userId === null) {
-        $userId = sign_in($begun['provider'], $subject, $name, $email);
+        $userId = sign_in($begun['provider'], $subject, $name, $email, $new);
+        $about .= $new ? '&new=1' : '';
     } else {
         $result = link_identity($userId, $begun['provider'], $subject, $name, $email);
         if ($result !== 'ok') {
@@ -53,11 +55,12 @@ function finish(): string
 run('GET', static function (): void {
     $game = origin() . config()['base'];
     rate_limit('callback', client_address(), 60, 600);
+    $about = '';
     try {
-        $result = finish();
+        $result = finish($about);
     } catch (SignInFailed $e) {
         error_log('kye: sign-in failed: ' . $e->getMessage());
         $result = 'failed';
     }
-    redirect($game . '#signin=' . $result);
+    redirect($game . '#signin=' . $result . $about);
 }, true);

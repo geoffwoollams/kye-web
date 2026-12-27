@@ -19,7 +19,7 @@ export function wake() {
     const d = noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
-  if (context.state === 'suspended') context.resume();
+  if (context.state === 'suspended') context.resume().catch(() => {}); // the page may be left before
 }
 
 export function rest() { if (context && context.state === 'running') context.suspend(); }

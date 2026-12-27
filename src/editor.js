@@ -276,7 +276,12 @@ export class Editor {
     this.app.store.change(() => { this.app.store.settings.draft = draft; });
   }
 
-  copy() { ui.copy(share.toK64(this.level), t('The level was copied.')); }
+  shared(how) { this.app.account.report('level_shared', { reason: how }); }
+
+  copy() {
+    this.shared('text');
+    ui.copy(share.toK64(this.level), t('The level was copied.'));
+  }
 
   play() {
     this.keep();
@@ -342,6 +347,7 @@ export class Editor {
     const { level } = this;
     const file = (type, text) => {
       download(share.fileName(level.name) + type, text);
+      this.shared(type + ' file');
       if (type === '.k64' || !level.options) this.saved = JSON.stringify(level);
       ui.close();
     };
@@ -350,7 +356,10 @@ export class Editor {
       ui.close();
       const go = await ui.ask(t('Save without the level options?'), [t('A .kye file cannot hold them. Left out will be: {rules}.', { rules: listed(optionTexts(level.options)) }), countDiamonds(level) ? '' : t('Without them the level cannot be completed.')].join(' ').trim(),
         [[t('Save as {type}', { type: '.k64' }), 'green', 'k64'], [t('Save as {type}', { type: '.kye' }), 'orange', 'kye'], [t('Cancel'), 'grey', '']]);
-      if (go) download(share.fileName(level.name) + '.' + go, go === 'k64' ? share.toK64(level) + '\n' : share.toFile([level]));
+      if (go) {
+        download(share.fileName(level.name) + '.' + go, go === 'k64' ? share.toK64(level) + '\n' : share.toFile([level]));
+        this.shared(`.${go} file`);
+      }
       if (go === 'k64') this.saved = JSON.stringify(level);
     };
     ui.open(h('section', { id: 'save', class: 'screen center', role: 'dialog', 'aria-label': t('Save the level') }, h('div', { class: 'box' },
@@ -391,7 +400,7 @@ export class Editor {
       about,
       h('div', { class: 'buttons' },
         button(t('Done'), 'green', close, { 'data-first': true }),
-        button(t('Copy a link'), 'purple', () => ui.copy(location.origin + location.pathname + '#level=' + share.toLink(this.level), t('The link was copied.'))),
+        button(t('Copy a link'), 'purple', () => { this.shared('link'); ui.copy(location.origin + location.pathname + '#level=' + share.toLink(this.level), t('The link was copied.')); }),
         button(t('Copy as K64'), 'purple', () => this.copy())))), { back: close, over: true });
   }
 }

@@ -20,8 +20,10 @@ async function device(browser, name) {
       await go(() => page.goto(HOME, { timeout: 12000 }), tries - 1);
     }
   };
+  const told = [];
+  page.on('request', r => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/events') { const e = r.postDataJSON(); told.push([e.event, e.reason, e.signedin].join()); } });
   const d = {
-    page, context,
+    page, context, told,
     ready: () => page.waitForFunction(() => window.kye && kye.store && kye.store.imported && kye.account && kye.account.reached && !kye.account.busy),
     open: async () => { await go(() => page.goto(HOME, { timeout: 12000 })); await d.ready(); },
     reload: async () => { await go(() => page.reload({ timeout: 12000 })); await d.ready(); },
@@ -55,6 +57,8 @@ async function all(kind) {
   assert((await a.user()).providers.includes('google'));
   assert.match(await a.page.textContent('#note'), /Signed in/);
   await b.signIn('google', tag);
+  assert(a.told.includes('user_registered,Google,true') && !a.told.some(e => e.startsWith('user_signedin')), a.told.join(' '));
+  assert(b.told.includes('user_signedin,Google,true') && !b.told.some(e => e.startsWith('user_registered')), b.told.join(' '));
   const both = { [keys[0]]: 4000, [keys[1]]: 9000, [keys[2]]: 7000 };
   assert.deepEqual(await b.best(), both);
   await a.sync();
@@ -88,6 +92,7 @@ async function all(kind) {
   assert.deepEqual(await c.best(), {});
   await c.signIn('discord', tag, '&link=1');
   assert.match(await c.page.textContent('#note'), /already belongs/);
+  assert(c.told.includes('signin_failed,taken, Discord,true'), c.told.join(' '));
   await a.page.click('#account-button');
   await a.page.locator('#account .row', { hasText: 'Discord' }).getByText('Remove').click();
   await a.page.waitForFunction(() => kye.account.user.providers.length === 1);

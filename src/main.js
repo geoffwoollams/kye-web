@@ -6,7 +6,7 @@ import { Clock, STEP } from './clock.js';
 import { Input } from './input.js';
 import * as sound from './sound.js';
 import { Store, readUnitySave, chosenLanguage } from './store.js';
-import { Account, machine } from './account.js';
+import { Account, NAMES, machine } from './account.js';
 import * as ui from './ui.js';
 import { h, button, fill } from './ui.js';
 import { fromLink, toLink, clean } from './share.js';
@@ -28,6 +28,7 @@ let view = null, world = null, running = false, settle = 0, asked = 0;
 // What is being played. key: a built-in level; from: 'editor' or 'link' for the others, which keep no best time. from: 'replay' with
 // replay: nobody plays, it is only watched.
 let game = { key: null, level: null, from: '' }, played = false;
+let begun = false; // whether a built-in level was started and is neither finished nor lost
 let recorder = null, player = null, speed = 1;
 
 // ---- Loading -------------------------------------------------------------------------------------------------------
@@ -53,10 +54,10 @@ async function begin() {
     else ready.then(() => ACTIONS[go.dataset.go](), () => {});
   });
   try { await ready; } catch (e) { return trouble(); }
+  app.account.report('launch', { platform: 'Web', ...machine(), reason: i18n.current() });
   openLink();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   app.account.changed = accountChanged;
-  app.account.report('launch', { platform: 'Web', ...machine() });
   await app.account.load();
   return signedIn();
 }
@@ -71,7 +72,7 @@ async function firstLanguage() {
 
 // Everything on the page is made again in the new language, and a game that is paused stays as it is.
 app.setLanguage = async chosen => {
-  const { store } = app, untouched = app.editor.untouched();
+  const { store } = app, untouched = app.editor.untouched(), before = i18n.current();
   let done = false;
   try {
     done = await i18n.load(i18n.pick(chosen, navigator.languages, app.languages), app.languages);
@@ -80,10 +81,12 @@ app.setLanguage = async chosen => {
     ui.remake();
   }
   if (!done) return;
+  if (i18n.current() !== before) app.account.report('language_changed', { reason: `${before} to ${i18n.current()}` });
   if (untouched) app.editor.forget();
   store.change(() => { if (chosen) store.settings.language = chosen; else delete store.settings.language; });
   i18n.label(document);
   labels();
+  showLanguage();
   ui.remake();
 };
 
@@ -133,25 +136,42 @@ function openLink() {
   const m = /^#(level|replay)=([\w-]+)$/.exec(location.hash);
   if (!m) return;
   history.replaceState(null, '', location.pathname);
+  const replay = m[1] === 'replay' && replays.fromCode(m[2]), level = m[1] === 'level' && fromLink(m[2]);
+  app.account.report('link_opened', { reason: replay || level ? m[1] : m[1] + ', not readable' });
   if (m[1] === 'replay') {
-    const replay = replays.fromCode(m[2]);
     return replay ? watch(replay) : ui.note(t('This link does not hold a replay.'));
   }
-  const level = fromLink(m[2]);
   if (level) play(level, 'link');
   else ui.note(t('This link does not hold a level.'));
 }
 
 function signedIn() {
-  const m = /^#signin=(\w+)$/.exec(location.hash);
+  const m = /^#signin=(\w+)(?:&by=(\w+))?(?:&(new|link)=1)?$/.exec(location.hash);
   if (!m) return;
   history.replaceState(null, '', location.pathname);
+  const by = NAMES[m[2]];
+  if (m[1] !== 'ok') app.account.report('signin_failed', { reason: [{ cancelled: 'cancelled', taken: 'taken' }[m[1]] || 'failed', by].filter(Boolean).join(', ') });
+  else if (app.account.user && m[3] !== 'link') app.account.report(m[3] === 'new' ? 'user_registered' : 'user_signedin', by && { reason: by });
   ui.note({
     ok: app.account.user ? t('Signed in. Your progress is saved to your account.') : t('Signed in.'),
     cancelled: t('Sign-in was cancelled.'),
     taken: t('That account already belongs to another player here.'),
   }[m[1]] || t('Sign-in did not work. Please try again.'));
 }
+
+// The languages by their own names, on the main menu.
+function drawLanguages() {
+  const s = $('language-menu');
+  fill(s, ...i18n.LANGUAGES.filter(l => l.code === 'en' || app.languages[l.code]).map(l => h('option', { value: l.code, lang: l.code }, l.name)));
+  s.addEventListener('change', async () => {
+    await app.setLanguage(s.value);
+    showLanguage();
+  });
+  showLanguage();
+  s.parentElement.hidden = false;
+}
+
+function showLanguage() { $('language-menu').value = i18n.current(); }
 
 function accountLabel() {
   const { account } = app, b = $('account-button');
@@ -173,6 +193,7 @@ const levelOf = key => parseLevel(app.levels[key]);
 function load(key) { start({ key, level: levelOf(key), from: '' }); }
 
 function start(next) {
+  if (next !== game) left();
   game = next;
   const seed = game.replay ? game.replay.seed : replays.newSeed();
   world = new World(game.level, replays.seeded(seed));
@@ -210,6 +231,14 @@ function tell(event, level, more) {
   if (game.key) app.account.report(event, { level, ...more, ...(app.store.settings.cheats && { cheats: true }) });
 }
 
+// The level that was played is given up for something else.
+function left() {
+  if (!begun) return;
+  begun = false;
+  const time = Math.round(world.elapsed * STEP * 1000);
+  tell('level_quit', game.level.name, time > 0 && { time });
+}
+
 function playKey(key) {
   played = true;
   app.store.played(key);
@@ -217,6 +246,7 @@ function playKey(key) {
   ui.closeAll();
   load(key);
   tell('level_started', key);
+  begun = true;
   resume();
 }
 
@@ -237,6 +267,7 @@ function replayText(r) {
 }
 
 function watch(replay) {
+  app.account.report('replay_watched', { level: app.keys.includes(replay.key) ? replay.key : undefined });
   ui.closeAll();
   start({ key: null, level: replay.level, from: 'replay', replay });
   resume();
@@ -269,6 +300,7 @@ function keepReplay(replay) {
 
 function restart() {
   tell('level_restarted', game.level.name);
+  begun = !!game.key;
   ui.closeAll();
   start(game);
   resume();
@@ -291,18 +323,22 @@ function go(step) {
 const ACTIONS = {
   play: () => playKey(app.store.highest),
   random() { // from the pause menu
+    left();
     const open = app.keys.filter(k => app.store.unlocked(k)), key = open[Math.floor(Math.random() * open.length)];
     app.account.report('random_level', { level: key });
     playKey(key);
   },
   levels: () => showLevels(app),
-  editor: () => app.editor.open(),
+  editor() {
+    app.account.report('editor_opened');
+    app.editor.open();
+  },
   settings: () => showSettings(app),
   help: () => showHelp(app),
   account: () => showAccount(app),
 };
 
-Object.assign(app, { playKey, play, watch, levelOf, applySettings, input, edit: key => app.editor.open(levelOf(key)), toMenu, world: () => world, game: () => game });
+Object.assign(app, { playKey, play, watch, levelOf, applySettings, input, edit(key) { app.account.report('editor_opened', { level: key }); app.editor.open(levelOf(key)); }, toMenu, world: () => world, game: () => game });
 app.editor = new Editor(app);
 
 // ---- The bar ------------------------------------------------------------------------------------------------------
@@ -401,6 +437,7 @@ function ended() {
       if (!better) note = t('Best time: {time}', { time: ui.time(before) });
     }
   }
+  begun = false;
   tell(won ? 'level_complete' : 'level_failed', name, more);
   const editor = game.from === 'editor', menu = button(t('Main menu'), 'grey', toMenu);
   const save = replay && button(t('Save replay'), 'yellow', () => { if (keepReplay(replay)) save.textContent = t('Replay saved'); });
@@ -517,6 +554,12 @@ function wire() {
     if (document.hidden) { pause(); sound.rest(); } else { clock.reset(); wake(); }
   });
   addEventListener('hashchange', openLink);
+  addEventListener('appinstalled', () => app.account.report('game_installed'));
+  // Closing the page gives the level up too. A browser may bring the page back as it was.
+  let closed = false;
+  addEventListener('pagehide', () => { closed = begun; left(); });
+  addEventListener('pageshow', e => { if (e.persisted && closed) begun = true; });
+  drawLanguages();
   addEventListener('online', () => app.account.load());
 }
 

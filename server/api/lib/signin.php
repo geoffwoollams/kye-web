@@ -308,10 +308,11 @@ function jwk_to_pem(array $key): string
     return "-----BEGIN PUBLIC KEY-----\n" . chunk_split(base64_encode($info), 64, "\n") . "-----END PUBLIC KEY-----\n";
 }
 
-/** The player this identity belongs to, made when there is none yet. */
-function sign_in(string $provider, string $subject, string $name, string $email): int
+/** The player this identity belongs to, made when there is none yet. $new: whether it was made. */
+function sign_in(string $provider, string $subject, string $name, string $email, ?bool &$new = null): int
 {
-    return transaction(static function () use ($provider, $subject, $name, $email): int {
+    return transaction(static function () use ($provider, $subject, $name, $email, &$new): int {
+        $new = false;
         $known = row('SELECT user_id FROM identities WHERE provider = ? AND subject = ?', [$provider, $subject]);
         if ($known !== null) {
             query('UPDATE identities SET name = ?, email = ? WHERE provider = ? AND subject = ?', [$name, $email, $provider, $subject]);
@@ -320,6 +321,7 @@ function sign_in(string $provider, string $subject, string $name, string $email)
         query('INSERT INTO users (created_at) VALUES (?)', [time()]);
         $userId = (int) db()->lastInsertId();
         add_identity($userId, $provider, $subject, $name, $email);
+        $new = true;
         return $userId;
     });
 }

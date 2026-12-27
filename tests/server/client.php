@@ -150,11 +150,16 @@ final class Browser
         return $answer->header('location') ?? 'provider: ' . $answer->body;
     }
 
-    /** A whole sign-in; gives how it ended. */
-    public function signIn(string $provider, string $user = 'someone', string $mode = '', bool $link = false, array $more = []): string
+    /** A whole sign-in; gives how it ended. $last: where it led to. */
+    public function signIn(string $provider, string $user = 'someone', string $mode = '', bool $link = false, array $more = [], ?string &$last = null): string
     {
         $back = $this->begin($provider, $user, $mode, $link, $more);
-        return str_starts_with($back, SITE) ? ending($this->request('GET', $back)) : $back;
+        if (!str_starts_with($back, SITE)) {
+            return $back;
+        }
+        $answer = $this->request('GET', $back);
+        $last = $answer->header('location');
+        return ending($answer);
     }
 }
 
@@ -173,7 +178,7 @@ function who(array $session): ?array
 function ending(Answer $a): string
 {
     $to = $a->header('location') ?? '';
-    return $a->status === 302 && preg_match('~^https://example\.com/game/#signin=(\w+)$~D', $to, $m) ? $m[1] : "$a->status $to $a->body";
+    return $a->status === 302 && preg_match('~^https://example\.com/game/#signin=(\w+)((?:&by=(?:google|microsoft|discord)(?:&(?:new|link)=1)?)?)$~D', $to, $m) ? $m[1] : "$a->status $to $a->body";
 }
 
 function sql(string $sql, array $values = []): array
@@ -267,6 +272,7 @@ foreach (['google', 'microsoft', 'discord'] as $provider) {
     $back = $b->begin($provider, "first-$provider");
     $a = $b->request('GET', $back);
     check("$provider: sign-in", ending($a) === 'ok', ending($a) . ' ' . reason());
+    check("$provider: a new account is called new", str_ends_with($a->header('location') ?? '', "#signin=ok&by=$provider&new=1"), $a);
     $line = (string) $a->cookie(S);
     check("$provider: session cookie", preg_match('/^__Secure-kye_s=[\w-]{43};/', $line) && stripos($line, '; httponly') && stripos($line, '; secure')
         && stripos($line, '; samesite=lax') && stripos($line, '; path=/game/;') && stripos($line, '; max-age=15552000'), $line);
@@ -285,6 +291,9 @@ check('the same subject of another tenant is somebody else', $b->signIn('microso
 foreach (['short_issuer', 'aud_array', 'aud_two_azp'] as $mode) {
     check("google: $mode is fine", ($r = (new Browser())->signIn('google', 'first-google', $mode)) === 'ok', $r . ' ' . reason());
 }
+$b = new Browser();
+$b->signIn('google', 'first-google', '', false, [], $last);
+check('and it is not called new', str_ends_with($last ?? '', '#signin=ok&by=google'), $last);
 check('signing in again is the same player', number("SELECT COUNT(*) FROM identities WHERE provider = 'google'") === 1);
 $b = new Browser();
 $b->signIn('google', 'first-google', '', false, ['test_name' => "New\0 <i>name</i>\n" . str_repeat('x', 100)]);

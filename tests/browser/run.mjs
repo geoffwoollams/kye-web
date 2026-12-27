@@ -410,10 +410,14 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['replays: sav
   await until(page, 'replay-over');
   assert.doesNotMatch(await page.textContent('#replay-over'), /differently/);
   assert.equal(await page.evaluate(() => Math.round(kye.world().elapsed * 1000 / 60)), time);
+  // The replay is short, and could be over before anything outside the page has looked: this looks as soon as it has started.
+  await page.evaluate(() => {
+    const look = () => { if ([...document.querySelectorAll('.screen')].some(e => !e.hidden)) return requestAnimationFrame(look); document.getElementById('speed').click(); window.again = document.getElementById('speed').textContent; };
+    addEventListener('keydown', look, { once: true });
+  });
   await page.keyboard.press('Enter');
-  await until(page, 'game');
-  await page.evaluate(() => document.getElementById('speed').click()); // at once: the replay is short
-  assert.equal(await page.textContent('#speed'), '2×');
+  await page.waitForFunction(() => window.again);
+  assert.equal(await page.evaluate(() => window.again), '2×');
   await until(page, 'replay-over');
   assert.deepEqual(await best(page), { first: time });
   assert.equal(sent.length, 1, 'watching sends nothing');

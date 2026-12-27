@@ -758,6 +758,23 @@ jobs.push(['cheats', 'chromium', {}, async ({ open }) => {
   await finishFirst(page);
   assert.match(await page.textContent('#complete .time'), /not kept/);
   assert.deepEqual(await best(page), {});
+  // A level finished with one of them isn't one of the five that earn a skip.
+  for (const cheat of ['god', 'lives']) {
+    const counted = await page.evaluate(c => {
+      const { store } = kye, before = { ...store.best };
+      for (const k of kye.keys.slice(0, 4)) store.finish(k, 5000);
+      store.change(() => { for (const x of ['god', 'lives']) store.settings[x] = x === c; });
+      kye.applySettings();
+      kye.playKey(kye.keys[4]);
+      kye.world().diamonds = 0;
+      return before;
+    }, cheat);
+    await page.keyboard.press('ArrowRight');
+    await until(page, 'complete');
+    assert.deepEqual(await page.evaluate(() => [kye.store.finished, kye.store.skips, !!kye.store.best[kye.keys[4]]]), [4, 0, false], cheat);
+    assert.equal(await page.locator('#complete .earned').count(), 0, cheat);
+    await page.evaluate(b => { kye.store.change(() => { kye.store.best = b; for (const x of ['god', 'lives']) delete kye.store.settings[x]; }); kye.applySettings(); }, counted);
+  }
   // The replay says which cheats were on while it was played.
   const replayed = async (...cheats) => {
     await page.evaluate(on => { kye.store.change(() => { for (const c of ['lives', 'god']) kye.store.settings[c] = on.includes(c); }); kye.applySettings(); }, cheats);

@@ -1200,6 +1200,24 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['what else is
   await told('for another level', ['level_started', 'first'], ['level_quit', 'FIRST'], ['level_started', 'second']);
   await page.evaluate(() => { dispatchEvent(new Event('pagehide')); });
   await told('closing the page', ['level_quit', 'SECOND']);
+  // Skipping one, from the menu and after losing. The first is not told as a quit as well.
+  await page.evaluate(() => { for (const k of kye.keys.slice(10, 20)) kye.store.finish(k, 5000); kye.playKey(kye.keys[2]); });
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Escape');
+  await page.click('#pause >> text="Use a skip (2)"');
+  await page.click('.box >> text="Skip"');
+  const titles = await page.evaluate(() => kye.keys.slice(2, 5).map(k => kye.levelOf(k).name)), names = await page.evaluate(() => kye.keys.slice(2, 5));
+  await told('skipped from the menu', ['level_started', names[0]], ['level_skipped', titles[0], 'from the menu'], ['level_started', names[1]]);
+  await page.evaluate(() => { kye.world().fail('You ran out of lives!'); kye.world().state = 'playing'; kye.world().limit = 1; kye.world().running = true; });
+  await until(page, 'failed');
+  await page.click('#failed >> text="Use a skip (1)"');
+  await page.click('.box >> text="Skip"');
+  await until(page, 'game');
+  const [lost] = events.filter(e => e[0] === 'level_failed');
+  await told('skipped after losing', ['level_failed', titles[1], lost && lost[2]], ['level_skipped', titles[1], 'after losing'], ['level_started', names[2]]);
+  await page.evaluate(() => { kye.toMenu(); });
+  await told('leaving the level after it', ['level_quit', titles[2]]);
+  await page.evaluate(() => { kye.store.change(() => { for (const k of kye.keys.slice(10, 20)) delete kye.store.best[k]; }); });
   await page.evaluate(() => { kye.toMenu(); });
 
   // Settings.
@@ -1212,7 +1230,7 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['what else is
   await told('cheats', ['cheats_enabled', undefined, 'main switch'], ['cheats_enabled', undefined, 'god mode'], ['cheats_disabled', undefined, 'god mode'], ['cheats_disabled', undefined, 'main switch']);
   await page.click('text="Erase progress"');
   await page.click('.box >> text="Erase"');
-  await told('progress', ['reset_progress', 'second']);
+  await told('progress', ['reset_progress', 'diamond']);
   await page.keyboard.press('Escape');
 
   // The editor, links and replays.

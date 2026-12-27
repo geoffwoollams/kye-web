@@ -235,8 +235,12 @@ function tell(event, level, more) {
 function left() {
   if (!begun) return;
   begun = false;
+  tell('level_quit', game.level.name, soFar());
+}
+
+function soFar() {
   const time = Math.round(world.elapsed * STEP * 1000);
-  tell('level_quit', game.level.name, time > 0 && { time });
+  return time > 0 && { time };
 }
 
 function playKey(key) {
@@ -331,6 +335,8 @@ async function skip() {
   const { key } = game;
   if (!await ui.ask(t('Skip this level?'), t('The next level opens. You can come back to this one any time.'), [[t('Skip'), 'green', true], [t('Cancel'), 'grey', false]])) return;
   if (!app.store.skip(key)) return ui.note(t('There is no skip left.'));
+  tell('level_skipped', game.level.name, { reason: world.state === 'failed' ? 'after losing' : 'from the menu', ...soFar() });
+  begun = false; // that says it all
   app.account.later();
   playKey(neighbour(1));
   ui.note(t('Level skipped. Skips: {n}', { n: app.store.skips }));

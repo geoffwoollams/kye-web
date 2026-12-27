@@ -14,7 +14,7 @@ export function fromBytes(bytes) {
 
 // Whatever comes from outside: only known items, only walls on the border, one line for each text.
 export function clean(level) {
-  const line = s => String(s || '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, '').slice(0, LONGEST).trim();
+  const line = s => String(s || '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, '').slice(0, LONGEST).replace(/[\ud800-\udbff]$/, '').trim();
   const rows = [];
   for (let y = 0; y < HEIGHT; y++) {
     let row = '';
@@ -91,6 +91,12 @@ export function fromFile(bytes) {
   return levels;
 }
 
-export const fileName = name => name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'level';
+// Marks belong to the letters before them, and the two joiners to the scripts that need them. No system takes more than
+// 255 bytes for a name.
+export function fileName(name) {
+  let out = '', room = 180;
+  for (const c of name.replace(/[^\p{L}\p{M}\p{N}\u200c\u200d _-]/gu, '').trim()) if ((room -= toBytes(c).length) >= 0) out += c; else break;
+  return out.trim() || 'level';
+}
 
 export const toFile = levels => [levels.length, ...levels.map(l => levelText({ ...l, options: null }).replace(/\n$/, ''))].join('\n').replace(/\n/g, '\r\n') + '\r\n';

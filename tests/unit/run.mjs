@@ -165,20 +165,23 @@ test('a replay makes the same game again', () => {
       if (Math.random() < 0.08) held = 1 << Math.floor(Math.random() * 5) & 15;
       k.frame(held, held & ~was);
       if (run % 9 === 0 && Math.random() < 0.01) w.god = !w.god;
+      if (run % 6 === 0 && Math.random() < 0.01) w.endless = !w.endless;
       const input = { x: k.x, y: k.y, down: k.down, pointer: { x: Math.floor(Math.random() * 36 - 3), y: Math.floor(Math.random() * 26 - 3), click: Math.random() < 0.03, toggle: Math.random() < 0.002 } };
       rec.add(input, w);
       w.step(input);
     }
     ends[w.state] = (ends[w.state] || 0) + 1;
-    const r = rec.done(w, key), code = replays.toCode(r), back = replays.fromCode(code);
+    const r = rec.done(w, key), used = { god: false, endless: false }, code = replays.toCode(r), back = replays.fromCode(code);
     longest = Math.max(longest, code.length);
     assert.deepEqual({ ...back }, { ...r, level }, 'survives being text');
     assert.deepEqual(replays.fromText('\n' + replays.toText(r) + '\r\n'), back);
     assert.equal(back.version, '2026.12.27');
     assert.deepEqual(replays.fromCode(replays.toCode({ ...r, version: '3.1.0016' })), { ...back, version: '3.1.0016' }); // one from before the versions were dates
     const again = new World(back.level, replays.seeded(back.seed)), p = new replays.Player(back);
-    for (let i; (i = p.next());) { again.god = i.god; again.endless = i.endless; again.step(i); }
+    for (let i; (i = p.next());) { used.god ||= i.god; used.endless ||= i.endless; again.god = i.god; again.endless = i.endless; again.step(i); }
     assert.equal(state(again), state(w), key);
+    assert.deepEqual(replays.cheats(back), used);
+    assert.equal(used.god || used.endless, back.cheated);
   }
   assert(ends.failed > 50 && ends.playing > 50, JSON.stringify(ends));
   assert(longest < 60000, longest + ' characters');

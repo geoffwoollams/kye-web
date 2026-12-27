@@ -262,7 +262,10 @@ function play(level, from) {
 
 function replayText(r) {
   const time = ui.time(replays.milliseconds(r.steps));
-  if (r.cheated) return r.won ? t('Replay: completed in {time}, with cheats', { time }) : t('Replay: lost after {time}, with cheats', { time });
+  if (r.cheated) {
+    const { god, endless } = replays.cheats(r), names = [god && t('God mode'), endless && t('Unlimited lives')].filter(Boolean);
+    return (r.won ? t('Replay: completed in {time}, with cheats', { time }) : t('Replay: lost after {time}, with cheats', { time })) + (names.length ? ` (${i18n.list(names)})` : '');
+  }
   return r.won ? t('Replay: completed in {time}', { time }) : t('Replay: lost after {time}', { time });
 }
 
@@ -272,7 +275,10 @@ function watch(replay) {
   start({ key: null, level: replay.level, from: 'replay', replay });
   resume();
   const own = app.keys.includes(replay.key) && app.levels[replay.key];
-  if (replay.key && (!own || toLink(clean(parseLevel(own))) !== toLink(replay.level))) ui.note(t('This is not the level as it is in the game.'));
+  const other = replay.key && (!own || toLink(clean(parseLevel(own))) !== toLink(replay.level));
+  // On a phone the bar has no room for the cheats.
+  const notes = [replay.cheated && replayText(replay), other && t('This is not the level as it is in the game.')].filter(Boolean);
+  if (notes.length) ui.note(notes.join('\n'));
 }
 
 function setSpeed(n) {

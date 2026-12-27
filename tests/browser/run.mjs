@@ -685,6 +685,23 @@ jobs.push(['cheats', 'chromium', {}, async ({ open }) => {
   await finishFirst(page);
   assert.match(await page.textContent('#complete .time'), /not kept/);
   assert.deepEqual(await best(page), {});
+  // The replay says which cheats were on while it was played.
+  const replayed = async (...cheats) => {
+    await page.evaluate(on => { kye.store.change(() => { for (const c of ['lives', 'god']) kye.store.settings[c] = on.includes(c); }); kye.applySettings(); }, cheats);
+    await finishFirst(page);
+    await page.click('#complete >> text="Save replay"');
+    await page.click('#complete >> text="Levels"');
+    await page.click('#levels >> text="Replays"');
+    await page.locator('#replays .level button').first().click();
+    const text = await page.textContent('#level-hint');
+    assert.equal(await page.locator('#note.on', { hasText: text }).count(), cheats.length ? 1 : 0, 'also as a message');
+    await until(page, 'replay-over');
+    assert((await page.textContent('#replay-over')).includes(text), 'the same at the end');
+    return text.replace(/\d+:\d+(\.\d+)?/, 'TIME');
+  };
+  assert.equal(await replayed('god', 'lives'), 'Replay: completed in TIME, with cheats (God mode, Unlimited lives)');
+  assert.equal(await replayed('lives'), 'Replay: completed in TIME, with cheats (Unlimited lives)');
+  assert.equal(await replayed(), 'Replay: completed in TIME');
   // Without the main switch nothing of it counts.
   await page.evaluate(() => { kye.store.change(() => { delete kye.store.settings.cheats; }); kye.applySettings(); });
   assert.equal(await page.evaluate(() => kye.store.unlocked(kye.keys[5])), false);

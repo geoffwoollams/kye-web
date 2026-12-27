@@ -92,6 +92,17 @@ export class Player {
   }
 }
 
+// Which cheats were on in any of its steps.
+export function cheats(replay) {
+  const player = new Player(replay), used = { god: false, endless: false };
+  for (let now = player.next(); now; now = player.next()) {
+    used.god ||= now.god;
+    used.endless ||= now.endless;
+    player.run = 0; // the rest of the same input says the same
+  }
+  return used;
+}
+
 export function toCode(r) {
   const bytes = [1, (r.won ? 1 : 0) | (r.cheated ? 2 : 0), r.seed >>> 24, r.seed >>> 16 & 255, r.seed >>> 8 & 255, r.seed & 255];
   number(bytes, r.steps);

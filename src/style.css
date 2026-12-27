@@ -200,7 +200,7 @@ a.b { display: inline-flex; align-items: center; justify-content: center; text-d
 #cheats { padding-inline-start: 20px; }
 .box { background: #fff; border-radius: 22px; padding: 20px; width: 420px; max-width: 94vw; max-height: 92vh; overflow-y: auto; box-shadow: 0 4px 30px rgba(0, 0, 0, .35); }
 
-#note { position: absolute; left: 0; right: 0; bottom: 24px; width: max-content; max-width: 90vw; margin: 0 auto; padding: 10px 20px; border-radius: 20px; background: #222; color: #fff; text-align: center; opacity: 0; transition: opacity .2s; pointer-events: none; }
+#note { white-space: pre-line; position: absolute; left: 0; right: 0; bottom: 24px; width: max-content; max-width: 90vw; margin: 0 auto; padding: 10px 20px; border-radius: 20px; background: #222; color: #fff; text-align: center; opacity: 0; transition: opacity .2s; pointer-events: none; }
 #note.on { opacity: 1; }
 
 @media (max-width: 1000px) { #editor .now { display: none; } }

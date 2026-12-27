@@ -332,7 +332,7 @@ function bar(force) {
   if (world.maxMoves && (force || shown.moves !== world.moves)) {
     shown.moves = world.moves;
     const left = Math.max(0, world.maxMoves - world.moves);
-    $('moves').textContent = tn(left, '{n} move', '{n} moves');
+    $('moves').textContent = tn(left, '{n} move', '{n} moves').replace('\u00a0', ' ');
     $('moves').classList.toggle('low', left <= 5);
   }
 }

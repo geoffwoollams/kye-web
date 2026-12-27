@@ -90,7 +90,7 @@ export function showReplays(app, key) {
     const all = replays.kept().filter(k => !key || k.key === key);
     fill(list, ...(all.length ? all.map(k => h('div', { class: 'level' },
       h('button', { type: 'button', onclick: () => { const r = replays.fromCode(k.code); if (r) app.watch(r); else ui.note(t('This replay cannot be read.')); } },
-        h('span', { class: 't' }, h('b', { dir: 'auto' }, k.name || t('No name')), h('span', {}, ending(k))),
+        h('span', { class: 't' }, h('b', { dir: 'auto' }, k.name || t('No name')), h('span', { class: 'when' }, ending(k))),
         h('span', { class: 'time' }, ui.time(replays.milliseconds(k.steps)))),
       button(t('More'), 'yellow', () => more(k), { 'aria-label': t('More for {name}', { name: k.name }) })))
       : [h('p', {}, t('No replays yet. After a level, choose Save replay. A replay from somebody else can be opened under Levels, Open.'))]));
@@ -171,7 +171,7 @@ function settingsScreen(app, waits) {
 
   let endKey = () => {};
   waits(() => endKey());
-  const keyRows = h('div', {});
+  const keyRows = h('div', { class: 'keys' });
   const codesOf = action => (s.keys && s.keys[action]) || DEFAULT_KEYS[action];
   const keysOf = action => codesOf(action).map(c => app.input.nameOf(c)).join('  ') || t('No key');
   let waiting = null; // the button that waits for a key
@@ -333,7 +333,7 @@ export function showAccount(app) {
     if (!user) {
       parts.push(h('p', {}, t('Sign in to keep your progress in an account and continue on another device. What you have finished here is added to it.')),
         h('div', { class: 'stack' }, providers.map((p, n) => button(t('Sign in with {name}', { name: NAMES[p] }), ['blue', 'yellow', 'purple'][n], () => account.signIn(p), { 'data-first': n === 0 }))),
-        h('p', { class: 'soft' }, t('The account keeps the name, the ID number and the email address you have there, your best times and the last level. The email address is only used to fill in how to reach you in a bug report.')));
+        h('p', { class: 'soft' }, t('The account keeps the name, the ID number and the email address you have there, your best times and the level you played last. The email address is only used to fill in how to reach you in a bug report.')));
     } else {
       parts.push(h('p', {}, t('Signed in as {name}.', { name: account.called })), h('p', {}, t('{n} of {all} levels finished', { n: Object.keys(store.best).length, all: store.keys.length })),
         h('div', { class: 'buttons' }, button(t('Save now'), 'green', () => tried(() => account.sync(), t('Everything is saved.'))), button(t('Sign out'), 'grey', () => tried(() => account.signOut(false), t('Signed out. Your progress is in your account.'))),

@@ -91,6 +91,8 @@ if (!only) {
     assert.deepEqual([1, 3].map(n => tn(n, '{n} move', '{n} moves')), ['1 move', '3 moves']);
     i18n.use('ar', {});
     assert.equal(t('Edit {name}', { name: 'A' }), 'Edit \u2068A\u2069');
+    assert.equal(t('Edit {name}', { name: i18n.list(['A', 'B']) }), 'Edit \u2067\u2068A\u2069, \u2068B\u2069\u2069', 'a list runs in the direction of the language');
+    assert.equal(t('Save as .kye'), 'Save as \u2066.kye\u2069');
     i18n.use('en');
     assert.equal(i18n.list(['a', 'b', 'c']), 'a, b, c');
     assert.deepEqual(i18n.parts('a {x}, {y}.', { x: 1, y: 2 }), ['a ', 1, ', ', 2, '.']);

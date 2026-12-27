@@ -177,7 +177,7 @@
   {"text":"That did not work. Please try again.","note":"Message."},
   {"text":"Sign in to keep your progress in an account and continue on another device. What you have finished here is added to it.","note":"In the account screen."},
   {"text":"Sign in with {name}","note":"Button. {name}: Google, Microsoft or Discord. About 25 letters with the name."},
-  {"text":"The account keeps the name, the ID number and the email address you have there, your best times and the last level. The email address is only used to fill in how to reach you in a bug report.","note":"In the account screen. There: at Google or Discord. The ID number is the one the account has there, not a phone number."},
+  {"text":"The account keeps the name, the ID number and the email address you have there, your best times and the level you played last. The email address is only used to fill in how to reach you in a bug report.","note":"In the account screen. There: at Google or Discord. The ID number is the one the account has there, not a phone number."},
   {"text":"Signed in as {name}.","note":"In the account screen. {name}: the player's name."},
   {"text":"Save now","note":"Button: send the progress to the account at once."},
   {"text":"Everything is saved.","note":"Message."},

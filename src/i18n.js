@@ -66,11 +66,14 @@ export function use(code, all) {
 }
 
 // Names and the like keep their own direction inside of a text that runs from right to left.
-const value = v => (rtl() && typeof v === 'string' ? `\u2068${v}\u2069` : String(v));
+// A value that is made of such parts itself is a text of the language, not a name.
+const value = v => (rtl() && typeof v === 'string' ? `${v.includes('\u2068') ? '\u2067' : '\u2068'}${v}\u2069` : String(v));
+// The dot of ".kye" belongs to the letters after it, not to the Arabic word before.
+const endings = text => (rtl() ? text.replace(/(^|[\s(])(\.[a-z]\w*)/g, '$1\u2066$2\u2069') : text);
 const put = (text, values) => (values ? text.replace(/\{(\w+)\}/g, (all, name) => (name in values ? value(values[name]) : all)) : text);
 
 // A text that is written elsewhere, marked there with k().
-export const say = (key, values) => put(typeof texts[key] === 'string' && texts[key] || key, values);
+export const say = (key, values) => put(endings(typeof texts[key] === 'string' && texts[key] || key), values);
 export const k = key => key;
 
 export const t = say;
@@ -89,7 +92,8 @@ export const list = texts => texts.reduce((all, one) => t('{list}, {next}', { li
 // The day and time as the browser writes them, in the game's language.
 export function date(ms) {
   const own = (navigator.languages || []).find(l => match(l) === language.code);
-  return new Date(ms).toLocaleString(own || language.code, { numberingSystem: 'latn' });
+  // Few browsers know the Māori dates: those are the same as in the English of New Zealand.
+  return new Date(ms).toLocaleString([own || language.code, ...(language.code === 'mi' ? ['en-NZ'] : [])], { numberingSystem: 'latn' });
 }
 
 // ---- On the page --------------------------------------------------------------------------------------------------

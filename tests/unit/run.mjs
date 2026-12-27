@@ -152,7 +152,7 @@ test('a move limit', () => {
 });
 
 test('a replay makes the same game again', () => {
-  globalThis.VERSION = '3.1.0016';
+  globalThis.VERSION = '2026.12.27';
   const state = w => JSON.stringify([w.state, w.reason, w.lives, w.diamonds, w.elapsed, w.moves, w.cheated, w.items.map(i => [i.kind.name, i.px, i.py, i.rot, i.munches])]);
   const ends = {};
   let longest = 0;
@@ -174,6 +174,8 @@ test('a replay makes the same game again', () => {
     longest = Math.max(longest, code.length);
     assert.deepEqual({ ...back }, { ...r, level }, 'survives being text');
     assert.deepEqual(replays.fromText('\n' + replays.toText(r) + '\r\n'), back);
+    assert.equal(back.version, '2026.12.27');
+    assert.deepEqual(replays.fromCode(replays.toCode({ ...r, version: '3.1.0016' })), { ...back, version: '3.1.0016' }); // one from before the versions were dates
     const again = new World(back.level, replays.seeded(back.seed)), p = new replays.Player(back);
     for (let i; (i = p.next());) { again.god = i.god; again.endless = i.endless; again.step(i); }
     assert.equal(state(again), state(w), key);

@@ -8,6 +8,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 export function serve(dist, caddyfile, port = 0) {
   const policy = /Content-Security-Policy "([^"]+)"/.exec(fs.readFileSync(caddyfile, 'utf8'))[1];
   const requests = [];
+  let delay = 0; // ms, for the page only
   const server = http.createServer((q, s) => {
     const url = new URL(q.url, 'http://x');
     requests.push(url.pathname);
@@ -20,10 +21,10 @@ export function serve(dist, caddyfile, port = 0) {
     const br = /\bbr\b/.test(q.headers['accept-encoding'] || '') && fs.existsSync(file + '.br');
     if (br) headers['Content-Encoding'] = 'br';
     const body = fs.readFileSync(br ? file + '.br' : file);
-    s.writeHead(200, { ...headers, 'Content-Length': body.length });
-    return s.end(body);
+    if (!delay || name !== '/game/index.html') s.writeHead(200, { ...headers, 'Content-Length': body.length });
+    return delay && name === '/game/index.html' ? setTimeout(() => { s.writeHead(200, { ...headers, 'Content-Length': body.length }); s.end(body); }, delay) : s.end(body);
   });
-  return new Promise(ok => { server.listen(port, () => ok({ port: server.address().port, requests, close: () => server.close() })); });
+  return new Promise(ok => { server.listen(port, () => ok({ port: server.address().port, requests, use: d => { dist = d; }, slow: ms => { delay = ms; }, close: () => server.close() })); });
 }
 
 if (process.argv[1] === import.meta.filename) {

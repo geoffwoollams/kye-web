@@ -17,6 +17,7 @@ import { Editor } from './editor.js';
 import * as i18n from './i18n.js';
 import { t, tn } from './i18n.js';
 import { optionTexts } from './names.js';
+import { Update, goesOn } from './update.js';
 
 const $ = id => document.getElementById(id);
 const touch = matchMedia('(pointer: coarse)');
@@ -54,8 +55,11 @@ async function begin() {
     else ready.then(() => ACTIONS[go.dataset.go](), () => {});
   });
   try { await ready; } catch (e) { return trouble(); }
-  app.account.report('launch', { platform: 'Web', ...machine(), reason: i18n.current() });
+  const next = goesOn();
+  if (next === null) app.account.report('launch', { platform: 'Web', ...machine(), reason: i18n.current() });
+  if (next && app.store.unlocked(next)) playKey(next);
   openLink();
+  app.update = new Update(renew);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   app.account.changed = accountChanged;
   await app.account.load();
@@ -245,9 +249,19 @@ function soFar() {
   return time > 0 && { time };
 }
 
+// Whether the page can be loaded again without losing anything but the level that is being played.
+const spare = () => !app.editor.level || app.editor.untouched();
+
+// On the main menu a newer version is loaded at once; in a game it waits for the next level.
+function renew() {
+  const top = ui.current();
+  if (!running && top && top.element === $('menu') && spare()) app.update.load();
+}
+
 function playKey(key) {
   played = true;
   app.store.played(key);
+  if (app.update && spare() && app.update.load(key)) return;
   app.account.later();
   ui.closeAll();
   load(key);
@@ -443,6 +457,7 @@ function toMenu() {
   ui.closeAll();
   load(app.store.highest);
   ui.open($('menu'), { back: () => {} });
+  if (app.update) renew();
 }
 
 function ended() {

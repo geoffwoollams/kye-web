@@ -1,6 +1,7 @@
 // The game in real browsers, without a server part. Usage: run.mjs [picture folder or -] [part of the names to run, or ! and part of those not to run]
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import * as playwright from 'playwright';
 import { serve } from './serve.mjs';
@@ -15,6 +16,7 @@ const browser = name => (browsers[name] ||= playwright[name].launch({ args: name
 async function part(name, engine, options, run) {
   const started = Date.now();
   const site = await serve(path.join(root, 'dist'), path.join(root, 'server/Caddyfile.example'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kye-new-'));
   const context = await (await browser(engine)).newContext({ viewport: { width: 820, height: 600 }, ...options });
   context.setDefaultTimeout(20000);
   const errors = [];
@@ -27,7 +29,7 @@ async function part(name, engine, options, run) {
     return page;
   };
   try {
-    await run({ context, open, site, errors });
+    await run({ context, open, site, errors, dir });
     assert.deepEqual(errors, []);
     passed++;
     console.log(`ok   ${engine}: ${name} (${((Date.now() - started) / 1000).toFixed(1)} s)`);
@@ -37,6 +39,7 @@ async function part(name, engine, options, run) {
   }
   await context.close();
   site.close();
+  fs.rmSync(dir, { recursive: true, force: true });
 }
 
 const board = (...lines) => Array.from({ length: 20 }, (_, y) => (y === 0 || y === 19 ? '5'.repeat(30) : ('5' + (lines[y - 1] || '')).padEnd(29) + '5'));
@@ -205,6 +208,106 @@ jobs.push(['starts and plays without a network', 'chromium', {}, async ({ open, 
   await page2.click('[data-go=play]');
   await until(page2, 'game');
   assert.match(await page2.evaluate(() => fetch('legal/NOTICE.txt').then(r => r.text())), /Based on Kye by Geoff Woollams/);
+}]);
+
+// The same game with another program and another date, as the site has it after an update.
+const newer = (from, to) => {
+  fs.cpSync(from, to, { recursive: true });
+  const main = fs.readdirSync(path.join(to, 'assets')).find(f => /^main-.*\.js$/.test(f)), next = main.replace(/-\w{10}/, '-0123456789');
+  const change = (file, f) => { for (const e of ['.br', '.gz']) fs.rmSync(path.join(to, file + e), { force: true }); fs.writeFileSync(path.join(to, file), f(fs.readFileSync(path.join(to, file), 'utf8'))); };
+  fs.renameSync(path.join(to, 'assets', main), path.join(to, 'assets', next));
+  change('assets/' + next, s => { assert(s.includes(version)); return s.replaceAll(version, '2099.01.01'); });
+  change('index.html', s => s.replace(main, next));
+  change('sw.js', s => s.replace(main, next).replace(/kye-web-/, 'kye-web-n'));
+  fs.rmSync(path.join(to, 'assets', main + '.br'), { force: true });
+  fs.rmSync(path.join(to, 'assets', main + '.gz'), { force: true });
+};
+const shownVersion = page => page.evaluate(async () => { const src = document.querySelector('script[src^="assets/"]').getAttribute('src'); return src.includes('0123456789') ? 'new' : 'old'; });
+const kept = page => page.evaluate(async () => { await navigator.serviceWorker.ready; for (let n = 0; n < 100 && !navigator.serviceWorker.controller; n++) await new Promise(ok => setTimeout(ok, 50)); });
+const back = page => page.evaluate(() => { kye.update.asked = 0; document.dispatchEvent(new Event('visibilitychange')); });
+
+for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['a new version is played at the next start', engine, {}, async ({ open, site, dir }) => {
+  const page = await open();
+  await kept(page);
+  site.requests.length = 0;
+  await page.reload();
+  await page.waitForFunction(() => window.kye && kye.update);
+  assert.equal(await shownVersion(page), 'old');
+  assert.deepEqual(site.requests.filter(r => r.startsWith('/game/assets/')), [], 'nothing is loaded again without a new version');
+  newer(path.join(root, 'dist'), dir);
+  site.use(dir);
+  await page.close();
+  const next = await open();
+  assert.equal(await shownVersion(next), 'new');
+}]);
+
+jobs.push(['a new version that cannot be had, and a slow site', 'chromium', {}, async ({ open, site, dir }) => {
+  const page = await open();
+  await kept(page);
+  await page.close();
+  newer(path.join(root, 'dist'), dir);
+  const main = path.join(dir, 'assets', fs.readdirSync(path.join(dir, 'assets')).find(f => /^main-.*\.js$/.test(f)));
+  fs.renameSync(main, main + '.away');
+  fs.renameSync(path.join(dir, 'sw.js'), path.join(dir, 'sw.away'));
+  site.use(dir);
+  const second = await open();
+  assert.equal(await shownVersion(second), 'old', 'without its program');
+  await second.close();
+  fs.renameSync(main + '.away', main);
+  site.slow(3000);
+  const started = Date.now(), third = await open();
+  assert.equal(await shownVersion(third), 'old', 'a site that takes too long');
+  assert(Date.now() - started < 2900, 'waits a second at most');
+  await third.close();
+  site.slow(0);
+  await new Promise(ok => setTimeout(ok, 3000)); // the slow answer is over
+  assert.equal(await shownVersion(await open()), 'new');
+}]);
+
+for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['a new version while the game is open', engine, {}, async ({ open, site, dir }) => {
+  const page = await open();
+  await kept(page);
+  await back(page);
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => kye.update.ready), false, 'the same version');
+  await page.evaluate(() => kye.playKey(kye.keys[0]));
+  await until(page, 'game');
+  newer(path.join(root, 'dist'), dir);
+  site.use(dir);
+  await back(page);
+  await page.waitForFunction(() => kye.update.ready);
+  await page.waitForTimeout(300);
+  assert.equal(await shownVersion(page), 'old', 'not in the middle of a level');
+  assert.equal(await top(page), 'game');
+  for (let n = 0; n < 3 && await top(page) === 'game'; n++) { await page.keyboard.press('ArrowRight'); await page.waitForTimeout(80); }
+  await until(page, 'complete');
+  assert.equal(await shownVersion(page), 'old', 'the result stays');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('script[src*="0123456789"]') && window.kye && kye.update && document.getElementById('level-name').textContent === 'SECOND');
+  await until(page, 'game');
+  assert.deepEqual(Object.keys(await best(page)), ['first']);
+  // It goes on once only.
+  await page.reload();
+  await page.waitForFunction(() => window.kye && kye.update);
+  assert.equal(await top(page), 'menu');
+}]);
+
+jobs.push(['a new version on the main menu, and with a level in the editor', 'chromium', {}, async ({ open, site, dir }) => {
+  const page = await open(), other = await open();
+  await kept(page);
+  await other.click('[data-go=editor]');
+  await until(other, 'editor');
+  await other.evaluate(() => { const { level } = kye.editor; kye.editor.set({ ...level, name: 'MINE' }); });
+  newer(path.join(root, 'dist'), dir);
+  site.use(dir);
+  await back(page);
+  await page.waitForFunction(() => document.querySelector('script[src*="0123456789"]') && window.kye && kye.update);
+  assert.equal(await top(page), 'menu');
+  await back(other);
+  await other.waitForFunction(() => kye.update.ready);
+  await other.waitForTimeout(300);
+  assert.equal(await shownVersion(other), 'old');
+  assert.equal(await other.evaluate(() => kye.editor.level.name), 'MINE');
 }]);
 
 jobs.push(['a hidden tab stops the game', 'chromium', {}, async ({ open }) => {

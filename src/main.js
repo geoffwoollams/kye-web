@@ -3,7 +3,7 @@ import { Keys } from './engine/keys.js';
 import { WIDTH, HEIGHT, parseLevel, canBeWon } from './engine/level.js';
 import { View, drawIcon } from './view/view.js';
 import { Clock, STEP } from './clock.js';
-import { Input, calm } from './input.js';
+import { Input, calm, still } from './input.js';
 import * as sound from './sound.js';
 import { Store, readUnitySave, chosenLanguage, PER_SKIP } from './store.js';
 import { Account, NAMES, machine } from './account.js';
@@ -111,6 +111,7 @@ async function prepare(words) {
   input.onTyped = () => app.store.change(() => { app.store.settings.typed = { ...input.typed }; });
   input.askLayout();
   input.attach(canvas);
+  still();
   calm($('game'), 'touchend'); // around the board, where a quick tap can land as well
   input.attachPad($('pad'));
   wire();

@@ -141,12 +141,57 @@ for (const engine of ['chromium', 'firefox', 'webkit']) {
     await page.touchscreen.tap(bar.x + bar.width / 2, bar.y + 5); // not close to a button, which Chromium would take it for
     await page.touchscreen.tap(p.x - 10, p.y + 10);
     assert.deepEqual(await page.evaluate(() => window.taps), Array(10).fill(true));
-    assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('game')).touchAction), 'manipulation');
     await page.locator('#menu-button').tap();
     await page.waitForFunction(() => document.getElementById('pause'));
     assert.equal(await top(page), 'pause', 'buttons work as ever');
   }]);
 }
+
+// Also where the browser lets people zoom whatever the page says in its head, as on an iPhone: there the style and the listeners do it.
+for (const head of [true, false]) jobs.push([`no zoom with two fingers${head ? '' : ', by style'}`, 'chromium', { hasTouch: true, isMobile: true, viewport: { width: 390, height: 760 }, locale: 'en', serviceWorkers: 'block' }, async ({ open, context }) => {
+  if (!head) await context.route(url => url.pathname === '/game/', async r => {
+    const answer = await r.fetch(), body = await answer.text(), without = body.replace(', maximum-scale=1, user-scalable=no', '');
+    assert(without.length < body.length);
+    await r.fulfill({ response: answer, body: without });
+  });
+  const page = await open(), cdp = await context.newCDPSession(page);
+  const pinch = async () => {
+    const touch = (type, k) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: k ? [{ x: 195 - k, y: 380, id: 1 }, { x: 195 + k, y: 380, id: 2 }] : [] });
+    await touch('touchStart', 30);
+    for (let k = 40; k <= 150; k += 10) { await touch('touchMove', k); await page.waitForTimeout(16); }
+    await touch('touchEnd');
+    await page.waitForTimeout(150);
+    return page.evaluate(() => visualViewport.scale);
+  };
+  assert.equal(await pinch(), 1, 'main menu');
+  for (const to of ['levels', 'settings', 'help']) {
+    await page.evaluate(id => document.querySelector(`#menu [data-go=${id}]`).click(), to);
+    await page.waitForTimeout(300);
+    assert.equal(await pinch(), 1, to);
+    await page.evaluate(() => { kye.toMenu(); });
+  }
+  await page.evaluate(() => { kye.playKey('first'); });
+  await page.waitForTimeout(300);
+  assert.equal(await pinch(), 1, 'level');
+  await page.evaluate(() => { kye.toMenu(); kye.playKey('first'); });
+  await page.waitForTimeout(300);
+  await page.evaluate(() => { document.getElementById('menu-button').click(); });
+  await until(page, 'pause');
+  assert.equal(await pinch(), 1, 'pause menu');
+  if (head) return;
+  // The same pinch does zoom a page that allows it.
+  await page.evaluate(() => {
+    for (const e of document.querySelectorAll('*')) if (e.style) e.style.setProperty('touch-action', 'auto', 'important');
+    addEventListener('touchmove', e => e.stopImmediatePropagation(), true);
+  });
+  assert(await pinch() > 1.5, 'the test itself');
+}]);
+
+for (const engine of ['firefox', 'webkit']) jobs.push(['two fingers are stopped', engine, { hasTouch: true }, async ({ open }) => {
+  const page = await open();
+  assert.deepEqual(await page.evaluate(() => ['gesturestart', 'gesturechange'].map(type => { const e = new Event(type, { bubbles: true, cancelable: true }); document.querySelector('#menu .tiles').dispatchEvent(e); return e.defaultPrevented; })), [true, true]);
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('body, #menu, #menu button, #game')].map(e => getComputedStyle(e).touchAction).filter(v => !/^pan-x pan-y$|^pan-y pan-x$/.test(v))), []);
+}]);
 
 jobs.push(['starts and plays without a network', 'chromium', {}, async ({ open, context, site }) => {
   const page = await open();
@@ -377,11 +422,11 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['replays: sav
 
   // A lost level that is not built in, with the pointer.
   await play(page, board('K', '', 'e       T', '', '*'));
+  await page.evaluate(() => { kye.world().lives = 1; });
   const b = await page.locator('#board').boundingBox();
   await page.mouse.move(b.x + 8.5 * b.width / 30, b.y + 2.5 * b.height / 20);
   await page.mouse.down({ button: 'right' });
   await page.mouse.up({ button: 'right' });
-  await page.evaluate(() => { kye.world().lives = 1; });
   await until(page, 'failed');
   const reason = await page.evaluate(() => [kye.world().state, kye.world().kye.x, kye.world().kye.y]);
   await page.click('#failed >> text="Save replay"');

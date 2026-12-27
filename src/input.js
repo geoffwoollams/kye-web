@@ -37,6 +37,12 @@ export function calm(element, ...types) {
   for (const type of types) element.addEventListener(type, e => { if (e.cancelable && !e.target.closest('button')) e.preventDefault(); }, { passive: false });
 }
 
+// Two fingers zoom nowhere in the game. Only Safari and its like have the gesture events; they don't go by the page's own word.
+export function still() {
+  for (const type of ['gesturestart', 'gesturechange']) document.addEventListener(type, e => e.preventDefault(), { passive: false });
+  document.addEventListener('touchmove', e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
+}
+
 export class Input {
   constructor(keys) {
     this.setKeys(keys);

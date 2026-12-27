@@ -18,11 +18,11 @@
 :lang(ja) .b, :lang(ja) .tiles button, :lang(zh) .b, :lang(zh) .tiles button { word-break: keep-all; } /* a button's text is made smaller instead */
 h2, h3, #note, .stack .b, .tools .b { text-wrap: balance; }
 .inner p, .box p, .row span, .soft { text-wrap: pretty; }
-html, #game, .screen, .scroll { touch-action: manipulation; } /* no zoom from tapping twice */
+*:not([type=range]) { touch-action: pan-x pan-y; } /* scrolling, but no zoom */
 html, body { height: 100%; overflow: hidden; background: #c0c0c0; color: #222; }
 body { font: 700 16px/1.35 var(--font); -webkit-tap-highlight-color: transparent; overscroll-behavior: none; position: fixed; top: 0; right: 0; bottom: 0; left: 0; }
 button, input, select { font: inherit; color: inherit; }
-button { cursor: pointer; touch-action: manipulation; border: 0; }
+button { cursor: pointer; border: 0; }
 button:disabled { opacity: .45; cursor: default; }
 [hidden] { display: none !important; }
 :focus { outline: 4px solid #1c7c00; outline-offset: 2px; }
@@ -202,7 +202,7 @@ a.b { display: inline-flex; align-items: center; justify-content: center; text-d
 #items button[aria-pressed=true] { background: #b9f5a5; box-shadow: 0 0 0 3px #1c7c00; }
 .field { display: block; margin: 10px 0; }
 .field input, .field select { display: block; width: 100%; font-size: 16px; height: 44px; margin-top: 4px; padding: 0 12px; border: 2px solid #bbb; border-radius: 12px; background: #fff; }
-.field textarea { display: block; width: 100%; margin-top: 8px; padding: 10px 12px; border: 2px solid #bbb; border-radius: 12px; background: #fff; font: inherit; color: inherit; resize: vertical; }
+.field textarea { display: block; width: 100%; margin-top: 8px; padding: 10px 12px; border: 2px solid #bbb; border-radius: 12px; background: #fff; font: inherit; font-size: 16px; color: inherit; resize: vertical; }
 .lines { white-space: pre-wrap; overflow-wrap: anywhere; }
 #cheats { padding-inline-start: 20px; }
 .box { background: #fff; border-radius: 22px; padding: 20px; width: 420px; max-width: 94vw; max-height: 92vh; overflow-y: auto; box-shadow: 0 4px 30px rgba(0, 0, 0, .35); }

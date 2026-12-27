@@ -11,7 +11,7 @@ import { World } from '../../src/engine/world.js';
 import * as replays from '../../src/replay.js';
 import { Motion } from '../../src/view/motion.js';
 import { Keys, RIGHT } from '../../src/engine/keys.js';
-import { keyName, Input } from '../../src/input.js';
+import { keyName, isLetter, Input } from '../../src/input.js';
 
 const text = fs.readFileSync(path.join(import.meta.dirname, '../../src/data/levels.txt'), 'utf8').replace(/^=/, '');
 const levels = text.split('\n=').map(t => ({ key: t.slice(0, t.indexOf('\n')), level: parseLevel(t.slice(t.indexOf('\n') + 1)) }));
@@ -295,6 +295,12 @@ test('keys are called what is printed on them', () => {
   assert.equal(input.nameOf('KeyW'), 'W', 'the browser knows better');
   input.learn({ code: 'KeyW', key: 'w' });
   assert.deepEqual([input.typed, told], [{}, 2]);
+});
+
+test('Ctrl and a letter on every keyboard', () => {
+  const is = (code, key) => isLetter({ code, key }, 'Z');
+  assert.deepEqual([is('KeyZ', 'z'), is('KeyZ', 'Z'), is('KeyW', 'z'), is('KeyY', 'z'), is('KeyZ', 'я'), is('KeyZ', 'ئ'), is('KeyZ', 'ㅋ')], Array(7).fill(true));
+  assert.deepEqual([is('KeyZ', 'w'), is('KeyZ', 'y'), is('KeyZ', ';'), is('KeyW', 'ц'), is('KeyZ', 'Dead'), is('KeyZ', 'Process')], Array(6).fill(false));
 });
 
 await import('./texts.mjs');

@@ -746,6 +746,24 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['the letters 
   assert.deepEqual(await shown(again), ['↑  W  Num 8', 'A'], 'from the browser');
 }]);
 
+jobs.push(['undo and redo on every keyboard', 'chromium', {}, async ({ open }) => {
+  const page = await open(), rows = () => page.evaluate(() => kye.editor.level.rows.join(''));
+  await page.click('[data-go=editor]');
+  const press = (code, key, more) => page.evaluate(([code, key, more]) => { const e = new KeyboardEvent('keydown', { code, key, ctrlKey: true, bubbles: true, cancelable: true, ...more }); document.activeElement.dispatchEvent(e); return e.defaultPrevented; }, [code, key, more]);
+  const before = await rows();
+  await page.evaluate(() => { kye.editor.pick('diamond'); kye.editor.remember(); kye.editor.put({ x: 9, y: 9 }, 'put'); });
+  const after = await rows();
+  assert.notEqual(before, after);
+  for (const [code, key] of [['KeyZ', 'z'], ['KeyW', 'z'], ['KeyY', 'z'], ['KeyZ', 'я'], ['KeyZ', 'ئ']]) {
+    assert(await press(code, key));
+    assert.equal(await rows(), before, 'undo ' + key);
+    assert(await press(code, key.toUpperCase(), { shiftKey: true }));
+    assert.equal(await rows(), after, 'redo ' + key);
+  }
+  assert.equal(await press('KeyZ', 'w'), false, 'left to the browser');
+  assert.equal(await rows(), after);
+}]);
+
 jobs.push(['a level with a name in another script', 'chromium', { acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] }, async ({ open }) => {
   const page = await open(), button = (where, text) => page.click(`${where} >> text="${text}"`);
   const download = async (where, text) => (await Promise.all([page.waitForEvent('download'), button(where, text)]))[0];

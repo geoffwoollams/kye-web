@@ -4,6 +4,7 @@ import { KINDS, isWallCode } from './engine/items.js';
 import { WIDTH, HEIGHT, LONGEST_TIME, MOST_MOVES, WIDEST_SIGHT, countDiamonds, cleanOptions } from './engine/level.js';
 import { drawIcon, drawLevel } from './view/view.js';
 import { openAny, download } from './screens.js';
+import { isLetter } from './input.js';
 import * as share from './share.js';
 import { t, tn, list as listed } from './i18n.js';
 import { itemName, optionTexts } from './names.js';
@@ -115,7 +116,7 @@ export class Editor {
     c.addEventListener('pointerleave', () => { if (!drag) this.point(null); });
     this.section.addEventListener('wheel', e => { if (e.target === c) this.turn(e.deltaY > 0 ? 1 : -1); }, { passive: true });
     this.section.addEventListener('keydown', e => {
-      if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); this.undo(e.shiftKey); return; }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && isLetter(e, 'Z')) { e.preventDefault(); this.undo(e.shiftKey); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const way = { KeyW: 'up', KeyA: 'left', KeyS: 'down', KeyD: 'right' }[e.code];
       if (e.code === 'KeyP') this.play();

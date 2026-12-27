@@ -18,6 +18,12 @@ export function keyName(code, printed = {}) {
   return [...big].length === 1 ? big : typed;
 }
 
+// Whether a key with Ctrl is meant for this letter: the one it types, or its place where letters of another script are typed.
+export function isLetter({ code, key }, letter) {
+  if (/\p{L}/u.test(key) && !/\p{Script=Latin}/u.test(key)) return code === 'Key' + letter;
+  return key.toUpperCase() === letter;
+}
+
 const DIRECTIONS = { up: UP, down: DOWN, left: LEFT, right: RIGHT };
 // Two directions at once: the sideways one wins.
 const DIAGONAL = { Numpad7: [UP, LEFT], Numpad9: [UP, RIGHT], Numpad1: [DOWN, LEFT], Numpad3: [DOWN, RIGHT] };

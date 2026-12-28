@@ -55,3 +55,25 @@ function replay_head(string $text): ?array
     $flags = ord($bytes[1]); // 4: Autoplay had a part in it, which is one of the cheats
     return ['key' => $key, 'ms' => max(1, (int) round($steps * 1000 / 60)), 'won' => ($flags & 1) !== 0, 'cheated' => ($flags & 6) !== 0];
 }
+
+/** Whose replay it is. Only tells whether it is the same player as before. */
+function player_code(mixed $pid): string
+{
+    if (!is_string($pid) || !preg_match('/^[0-9a-f]{32}$/D', $pid)) {
+        throw new Fail(400, 'bad-request');
+    }
+    return substr(hash_hmac('sha256', 'replay|' . $pid, app_key(), true), 0, 16);
+}
+
+/** The number of a saved replay, as it stands in links. */
+function is_replay_id(mixed $id): bool
+{
+    return is_string($id) && preg_match('/^[A-Za-z0-9]{10}$/D', $id) === 1;
+}
+
+function need_replays(): void
+{
+    if ((config()['replays'] ?? false) !== true) {
+        throw new Fail(404, 'not-found');
+    }
+}

@@ -1,4 +1,5 @@
 // The game in real browsers, without a server part. Usage: run.mjs [picture folder or -] [part of the names to run, or ! and part of those not to run]
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -493,6 +494,34 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['replays: sav
   const sent = [];
   await context.route('**/api/session.php', r => r.fulfill({ json: { user: null, providers: [], csrf: null, events: '', replays: true } }));
   await context.route('**/api/replay.php', r => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true } }); });
+  // What the site keeps: number => replay.
+  const site = new Map(), watched = [], ways = { on: true }, number = n => 'Abcdefgh' + (10 + n);
+  let made = 0;
+  await context.route(/\/api\/(save|unsave|watched)\.php$/, r => {
+    if (!ways.on) return r.abort();
+    const { pid, replay, id, hash } = r.request().postDataJSON(), what = /(\w+)\.php$/.exec(r.request().url())[1];
+    assert.match(pid, /^[0-9a-f]{32}$/);
+    if (what === 'watched') watched.push(hash);
+    if (what === 'unsave') site.delete(id);
+    if (what !== 'save') return r.fulfill({ json: { ok: true } });
+    const had = [...site].find(e => e[1] === replay), now = had ? had[0] : number(++made);
+    site.set(now, replay);
+    return r.fulfill({ json: { id: now } });
+  });
+  await context.route('**/api/saved.php?id=*', r => { const replay = ways.on && site.get(r.request().url().split('=')[1]); return replay ? r.fulfill({ json: { replay } }) : r.fulfill({ status: 404, json: { error: 'not-found' } }); });
+  // Every browser has rules of its own about the clipboard, so this one is a stand-in.
+  await context.addInitScript(() => {
+    const put = async text => { window.copied = text; };
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: put, write: async ([item]) => put(await (await item.getType('text/plain')).text()) } });
+  });
+  const seen = async (want, what) => { for (let n = 0; n < 60 && !want(); n++) await new Promise(ok => setTimeout(ok, 50)); assert(want(), what); };
+  const copied = async (page, n = 0) => {
+    await page.evaluate(() => { window.copied = ''; });
+    await page.locator('#replays >> text="More"').nth(n).click();
+    await page.click('.box >> text="Copy a link"');
+    await page.waitForFunction(() => window.copied);
+    return page.evaluate(() => window.copied);
+  };
   const page = await open();
   await page.waitForFunction(() => kye.account.reached);
   await finishFirst(page);
@@ -501,6 +530,7 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['replays: sav
   assert.equal(sent.length, 1);
   assert(/^[\w-]{100,3000}$/.test(sent[0].replay) && /^[0-9a-f]{32}$/.test(sent[0].pid));
   await page.click('#complete >> text="Save replay"');
+  await seen(() => site.size === 1, 'the site keeps it too');
   await page.click('#complete >> text="Replay saved"');
   await page.click('#complete >> text="Levels"');
   assert.equal(await page.locator('.level >> text="Replays"').count(), 1);
@@ -523,9 +553,10 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['replays: sav
   assert.equal(await page.evaluate(() => window.again), '2×');
   await until(page, 'replay-over');
   assert.deepEqual(await best(page), { first: time });
-  assert.equal(sent.length, 1, 'watching sends nothing');
-  const [file] = await Promise.all([page.waitForEvent('download'), page.click('text=Save as a file')]);
-  assert.match(file.suggestedFilename(), /^FIRST 00-0\d\.kyereplay$/);
+  assert.equal(sent.length, 1, 'watching sends no replay');
+  const first = site.get(number(1));
+  await seen(() => watched.length === 1, 'watching is told');
+  assert.equal(watched[0], createHash('sha256').update(first).digest('hex'));
 
   // A lost level that is not built in, with the pointer.
   await play(page, board('K', '', 'e       T', '', '*'));
@@ -542,10 +573,46 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['replays: sav
   await page.click('#levels >> text="Replays"');
   assert.equal(await page.locator('#replays .level').count(), 2);
   const code = await page.evaluate(() => JSON.parse(localStorage.getItem('kye_replays'))[0].code);
+  await seen(() => site.size === 2);
+  assert.match(await copied(page), new RegExp(`/#replay=${number(2)}$`));
+  await page.locator('#replays >> text="More"').first().click();
+  await page.click('.box >> text="Delete"');
+  assert.match(await page.locator('.box').last().textContent(), /Its link will stop working/);
+  await page.click('.box >> text="Delete"');
+  assert.equal(await page.locator('#replays .level').count(), 1);
+  await seen(() => site.size === 1, 'it goes from the site');
+  // One that was kept before the site did that gets its number with its link. Without a connection the replay is in the link.
+  await page.evaluate(() => { const l = JSON.parse(localStorage.getItem('kye_replays')); delete l[0].id; localStorage.setItem('kye_replays', JSON.stringify(l)); });
+  ways.on = false;
+  assert((await copied(page)).endsWith('/#replay=' + first));
+  ways.on = true;
+  const link = await copied(page);
+  assert(link.endsWith('/#replay=' + number(1)));
+  // Deleted without a connection: it goes from the site later.
+  ways.on = false;
   await page.locator('#replays >> text="More"').first().click();
   await page.click('.box >> text="Delete"');
   await page.click('.box >> text="Delete"');
-  assert.equal(await page.locator('#replays .level').count(), 1);
+  assert.equal(await page.locator('#replays .level').count(), 0);
+  await page.waitForTimeout(200);
+  assert.equal(site.size, 1);
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('kye_replays_gone'))), [number(1)]);
+  const short = await open(link.slice(link.indexOf('#')));
+  assert.match(await short.textContent('#note'), /could not be loaded/);
+  ways.on = true;
+  const again = await open(link.slice(link.indexOf('#')));
+  await until(again, 'game');
+  assert.equal(await again.textContent('#level-name'), 'FIRST');
+  await seen(() => site.size === 0, 'now it is gone there');
+  assert.equal(await again.evaluate(() => localStorage.getItem('kye_replays_gone')), null);
+  site.set(number(1), first);
+  await again.evaluate(() => kye.toMenu());
+  await again.click('[data-go=levels]');
+  await again.click('#levels >> text="Open"');
+  await again.fill('.box input', link);
+  await again.click('.box >> text="Open"');
+  await until(again, 'game');
+  assert.match(await again.textContent('#level-hint'), /^Replay: completed/);
 
   const other = await open('#replay=' + code);
   await until(other, 'game');
@@ -558,7 +625,7 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['replays: sav
   await other.click('#replay-over >> text="Levels"');
   await other.click('#levels >> text="Open"');
   const [chooser] = await Promise.all([other.waitForEvent('filechooser'), other.click('text=Choose a file')]);
-  await chooser.setFiles(await file.path());
+  await chooser.setFiles({ name: 'FIRST 00-01.kyereplay', mimeType: 'text/plain', buffer: Buffer.from(`KYR_${first}_KYR\n`) });
   await until(other, 'game');
   assert.equal(await other.textContent('#level-name'), 'FIRST');
   await other.keyboard.press('Escape');
@@ -1124,7 +1191,7 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['events and b
   await page.evaluate(() => { kye.store.change(() => { kye.store.settings.god = true; }); kye.playKey('first'); });
   await page.keyboard.press('r');
   list = await got(2);
-  assert.deepEqual(list.map(e => [e.event, e.level, e.cheats]), [['level_restarted', 'FIRST', true], ['level_started', 'first', true]]);
+  assert.deepEqual(list.map(e => [e.event, e.level, e.cheats, e.which]), [['level_restarted', 'FIRST', true, 'god'], ['level_started', 'first', true, 'god']]);
   await page.evaluate(() => { kye.world().fail('Test'); });
   assert.deepEqual((await got(1)).map(e => [e.event, e.level, e.reason]), [['level_failed', 'FIRST', 'Test']]);
   // Levels from elsewhere and tests in the editor are not counted.
@@ -1238,12 +1305,13 @@ jobs.push(['a level with a name in another script', 'chromium', { acceptDownload
     await other.click('#levels >> text="Replays"');
     assert.equal(await other.textContent('#replays .level b'), name);
     await other.locator('#replays >> text="More"').first().click();
-    const [replay] = await Promise.all([other.waitForEvent('download'), other.click('.box >> text="Save as a file"')]);
-    assert.match(replay.suggestedFilename(), new RegExp(`^${name} 00-\\d\\d\\.kyereplay$`));
+    await other.click('.box >> text="Copy a link"');
+    await other.waitForFunction(() => /was copied/.test(document.getElementById('note').textContent));
+    const replay = await other.evaluate(() => navigator.clipboard.readText());
     await other.keyboard.press('Escape');
     await other.click('#levels >> text="Open"');
-    const [c] = await Promise.all([other.waitForEvent('filechooser'), other.click('.box >> text="Choose a file"')]);
-    await c.setFiles(await replay.path());
+    await other.fill('.box input', replay);
+    await other.click('.box >> text="Open"');
     await until(other, 'game');
     assert.equal(await other.textContent('#level-name'), name);
     await other.close();

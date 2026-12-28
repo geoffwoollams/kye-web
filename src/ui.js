@@ -125,7 +125,7 @@ export function note(text) {
 export function ask(title, text, choices) {
   return new Promise(resolve => {
     const done = v => { close(); resolve(v); };
-    const box = h('div', { class: 'box' }, h('h3', {}, title), h('p', { dir: 'auto' }, text),
+    const box = h('div', { class: 'box' }, h('h3', {}, title), h('p', { class: 'lines', dir: 'auto' }, text),
       h('div', { class: 'buttons' }, choices.map(([label, look, value], n) => button(label, look, () => done(value), { 'data-first': n === 0 }))));
     open(h('section', { class: 'screen center', role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, box), { back: () => done(null), over: true });
   });
@@ -221,11 +221,15 @@ export function time(ms) {
   return s >= 3600 ? `${two(Math.floor(s / 3600))}:${two(Math.floor(s % 3600 / 60))}:${two(s % 60)}` : `${two(Math.floor(s / 60))}:${two(s % 60)}`;
 }
 
+// text: a string, or a promise of one that never fails.
 export async function copy(text, said) {
   try {
-    await navigator.clipboard.writeText(text);
+    // Safari lets a page copy only right after a tap, so it is given the promise and not what comes of it.
+    if (typeof text !== 'string' && window.ClipboardItem && navigator.clipboard.write) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then(s => new Blob([s], { type: 'text/plain' })) })]);
+    else await navigator.clipboard.writeText(await text);
     note(said);
   } catch (e) {
+    text = await text;
     const field = h('input', { value: text, readOnly: true, dir: 'ltr', 'data-first': true, 'aria-label': t('Text to copy') });
     const box = h('div', { class: 'box' }, h('label', { class: 'field' }, t('Copy this text:'), field), button(t('Done'), 'green', close));
     open(h('section', { class: 'screen center' }, box), { over: true });

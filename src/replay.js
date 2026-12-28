@@ -126,7 +126,7 @@ export function fromCode(code) {
   return { seed: (bytes[2] << 24 | bytes[3] << 16 | bytes[4] << 8 | bytes[5]) >>> 0, won: !!(bytes[1] & 1), cheated: !!(bytes[1] & 6), auto: !!(bytes[1] & 4), steps, at: when, version, key, level, input: bytes.slice(at) };
 }
 
-export const toText = r => `KYR_${toCode(r)}_KYR`;
+// Files hold it like this: KYR_…_KYR.
 export function fromText(text) {
   const m = /^KYR_([\w-]+)_KYR$/.exec(text.trim());
   return m && fromCode(m[1]);
@@ -139,6 +139,21 @@ export const kept = () => {
   try { return JSON.parse(localStorage.getItem(NAME)).filter(r => r && typeof r.code === 'string' && typeof r.name === 'string'); } catch (e) { return []; }
 };
 const write = list => { try { localStorage.setItem(NAME, JSON.stringify(list)); return true; } catch (e) { return false; } };
+
+// The number of a replay that is kept on the site, in place of the replay itself in a link.
+export const isNumber = code => /^[A-Za-z0-9]{10}$/.test(code);
+export const numberOf = code => (kept().find(k => k.code === code) || {}).id;
+// Returns whether the replay is still kept here.
+export function setNumber(code, id) {
+  const list = kept(), k = list.find(k => k.code === code);
+  if (k) k.id = id;
+  return !!k && write(list);
+}
+
+// Those that were deleted here and have to go from the site too.
+const GONE = 'kye_replays_gone';
+export const gone = () => { try { return JSON.parse(localStorage.getItem(GONE)).filter(isNumber); } catch (e) { return []; } };
+export const setGone = list => { try { if (list.length) localStorage.setItem(GONE, JSON.stringify(list)); else localStorage.removeItem(GONE); } catch (e) { /* no storage */ } };
 
 // Returns whether it was kept.
 export function keep(r) {

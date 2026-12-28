@@ -177,7 +177,7 @@ test('a replay makes the same game again', () => {
     const r = rec.done(w, key), used = { god: false, endless: false }, code = replays.toCode(r), back = replays.fromCode(code);
     longest = Math.max(longest, code.length);
     assert.deepEqual({ ...back }, { ...r, level }, 'survives being text');
-    assert.deepEqual(replays.fromText('\n' + replays.toText(r) + '\r\n'), back);
+    assert.deepEqual(replays.fromText(`\nKYR_${replays.toCode(r)}_KYR\r\n`), back);
     assert.equal(back.version, '2026.12.27');
     assert.deepEqual(replays.fromCode(replays.toCode({ ...r, version: '3.1.0016' })), { ...back, version: '3.1.0016' }); // one from before the versions were dates
     const again = new World(back.level, replays.seeded(back.seed)), p = new replays.Player(back);
@@ -368,7 +368,7 @@ test('names in every script survive every way to pass on a level', () => {
     const w = new World(l, replays.seeded(5)), rec = new replays.Recorder(5), i = { x: 1, y: 0, down: true };
     rec.add(i, w);
     w.step(i);
-    assert.deepEqual(replays.fromText(replays.toText(rec.done(w, ''))).level, l);
+    assert.deepEqual(replays.fromText(`KYR_${replays.toCode(rec.done(w, ''))}_KYR`).level, l);
     assert(share.toBytes(share.fileName(l.name)).length <= 180);
   }
   assert.deepEqual(['ด่านของฉัน', 'मेरा स्तर', 'МОЙ УРОВЕНЬ', 'a/b\\c:*?"<>|.', '../..', ''].map(share.fileName), ['ด่านของฉัน', 'मेरा स्तर', 'МОЙ УРОВЕНЬ', 'abc', 'level', 'level']);

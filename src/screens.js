@@ -68,8 +68,6 @@ export function download(name, text) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
-export const saveReplay = r => download(`${share.fileName(r.level.name)} ${ui.time(replays.milliseconds(r.steps)).replace(/:/g, '-')}.kyereplay`, replays.toText(r) + '\n');
-
 function ending(k) {
   const date = i18n.date(k.at * 1000);
   if (k.cheated) return k.won ? t('Completed with cheats, {date}', { date }) : t('Lost with cheats, {date}', { date });
@@ -84,11 +82,13 @@ export function showReplays(app, key) {
     const r = replays.fromCode(k.code), act = (text, look, what) => button(text, look, () => { ui.close(); what(); });
     if (!r) return replays.drop(k.code), draw();
     ui.open(h('section', { class: 'screen center', role: 'dialog', 'aria-label': t('Replay') }, h('div', { class: 'box' }, h('h3', { dir: 'auto' }, k.name || t('No name')), h('div', { class: 'stack' },
-      act(t('Save as a file'), 'blue', () => saveReplay(r)),
-      k.code.length < 30000 && act(t('Copy a link'), 'purple', () => ui.copy(location.origin + location.pathname + '#replay=' + k.code, t('The link was copied.'))),
+      k.code.length < (app.account.replays ? 60000 : 30000) && act(t('Copy a link'), 'purple', () => ui.copy(app.account.saveReplay(k.code, r.level.name).then(id => location.origin + location.pathname + '#replay=' + (id || k.code)), t('The link was copied.'))),
       act(t('Delete'), 'orange', async () => {
-        if (!await ui.ask(t('Delete the replay?'), k.name, [[t('Keep'), 'green', false], [t('Delete'), 'orange', true]])) return;
+        const id = replays.numberOf(k.code);
+        if (!await ui.ask(t('Delete the replay?'), [k.name, id && t('Its link will stop working.')].filter(Boolean).join('\n'), [[t('Keep'), 'green', false], [t('Delete'), 'orange', true]])) return;
+        const now = replays.numberOf(k.code); // it may have got one in the meantime
         replays.drop(k.code);
+        if (now) app.account.unsaveReplay(now);
         draw();
       }),
       button(t('Cancel'), 'grey', ui.close)))), { over: true });
@@ -139,9 +139,12 @@ export function openAny(app, then = level => app.play(level, 'link'), more) {
     h('h3', {}, t('Open a level or a replay')),
     h('label', { class: 'field' }, t('Paste a level (K64) or a link'), text),
     h('div', { class: 'buttons' },
-      button(t('Open'), 'green', () => {
-        const m = /#(level|replay)=([\w-]+)/.exec(text.value), replay = m && m[1] === 'replay' ? replays.fromCode(m[2]) : replays.fromText(text.value);
+      button(t('Open'), 'green', async () => {
+        const m = /#(level|replay)=([\w-]+)/.exec(text.value), short = m && m[1] === 'replay' && replays.isNumber(m[2]);
+        const replay = m && m[1] === 'replay' ? await app.replayOf(m[2]) : replays.fromText(text.value);
+        if (!text.isConnected) return; // closed in the meantime
         if (replay) return play(replay);
+        if (short) return ui.note(t('The replay could not be loaded. It may have been deleted.'));
         const level = m ? share.fromLink(m[2]) : share.fromK64(text.value);
         go(level ? [level] : []);
       }),
@@ -319,9 +322,10 @@ export function showHelp(app) {
     h('h3', {}, t('Something wrong?')), button(t('Report a bug'), 'yellow', () => showReport(app)),
     h('h3', {}, t('About')),
     h('p', {}, t('Kye was created by Colin Garbutt in 1992, who also drew its pictures. Many thanks to him. The levels are by Colin Garbutt and the players who have made and shared them since; their names are in the levels.')),
-    app.account.events && h('p', {}, t('The game tells this site when it is started and when a level is started, restarted, finished (with the time) or lost (with the reason), whether it was chosen at random, and whether cheats are on, together with a random number for this browser, the game\'s version and the kind of browser and system.')),
+    app.account.events && h('p', {}, t('The game tells this site when it is started and when a level is started, restarted, finished (with the time) or lost (with the reason), whether it was chosen at random, and which cheats are on, together with a random number for this browser, the game\'s version and the kind of browser and system.')),
     app.account.events && h('p', {}, t('It also tells when you leave or skip a level, erase your progress, switch a cheat on or off, change the language, open the editor, pass a level on, open a link, watch a replay or install the game, and when you make an account, sign in or out, or delete the account. With that it sends the language of the game and whether you are signed in, but not to which account.')),
-    app.account.replays && h('p', {}, t('When you finish a level for the first time or beat your best time, without cheats, the replay is sent to this site: the level, when it was played, and every move. The ten fastest of each level are kept, without a name but with a code made from the random number of this browser, and may be used for level completion videos on our YouTube channel. They are not part of an account and stay when it is deleted.')),
+    app.account.replays && h('p', {}, t('When you finish a level for the first time or beat your best time, without cheats other than Unlock all levels, the replay is sent to this site: the level, when it was played, and every move. The ten fastest of each level are kept, without a name but with a code made from the random number of this browser, and may be used for level completion videos on our YouTube channel. They are not part of an account and stay when it is deleted.')),
+    app.account.replays && h('p', {}, t('When you save a replay or copy a link to it, this site keeps a copy: the level, when it was played, and every move, with the same kind of code. Whoever has the link can watch it. Delete the replay under Levels, Replays, and the copy goes too, unless somebody else has saved the same one. The site also counts how often the replays it keeps are watched, with such a code for each player.')),
     h('p', {}, t('Kye for the web, version {version}.', { version: VERSION }), ' ', h('bdi', { dir: 'ltr', lang: 'en' }, 'Copyright (C) 2026 Geoff Woollams.'), ' ',
       parts(t('This program comes with absolutely no warranty. It is free software under the GNU General Public License, version 3 or later, and you are welcome to share it under its conditions: {licence}, {notice}, {others}.'),
         { licence: link(t('licence'), 'legal/LICENSE.txt'), notice: link(t('notice'), 'legal/NOTICE.txt'), others: link(t('parts by others'), 'legal/THIRD-PARTY.txt') })),

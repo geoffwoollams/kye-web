@@ -98,6 +98,37 @@ CREATE TABLE replays (
     KEY fastest (level_key, hidden, best_ms)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- The replays that players save, for short links to them.
+CREATE TABLE saved_replays (
+    id         CHAR(10) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    hash       BINARY(32) NOT NULL COMMENT 'SHA-256 of the replay',
+    level_key  VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'Empty: not a built-in level',
+    name       VARCHAR(64) NOT NULL COMMENT 'Of the level',
+    time_ms    INT UNSIGNED NOT NULL,
+    won        TINYINT UNSIGNED NOT NULL,
+    cheated    TINYINT UNSIGNED NOT NULL,
+    created_at INT UNSIGNED NOT NULL,
+    replay     MEDIUMTEXT CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY hash (hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE saved_by (
+    replay_id CHAR(10) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    player    BINARY(16) NOT NULL COMMENT 'As in replays',
+    PRIMARY KEY (replay_id, player),
+    CONSTRAINT saved_by_replay FOREIGN KEY (replay_id) REFERENCES saved_replays (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- How often each player has watched a saved or one of the fastest replays.
+CREATE TABLE replay_views (
+    hash    BINARY(32) NOT NULL COMMENT 'As in saved_replays',
+    viewer  BINARY(16) NOT NULL COMMENT 'As player in replays',
+    views   INT UNSIGNED NOT NULL,
+    last_at INT UNSIGNED NOT NULL,
+    PRIMARY KEY (hash, viewer)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- The providers' public keys.
 CREATE TABLE signing_keys (
     provider   VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,

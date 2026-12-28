@@ -29,6 +29,9 @@ return [
     // Path of the event log on this site, handed to the game as it is. Empty: none.
     'events' => '',
 
-    // Whether the replays of new best times are sent, and the fastest ones of each level kept.
+    // Whether replays are kept: the fastest ones of each level, and those that players save, for short links to them.
     'replays' => false,
+
+    // The numbers of accounts (users.id) whose watching of replays isn't counted.
+    'not_counted' => [],
 ];

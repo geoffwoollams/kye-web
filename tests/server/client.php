@@ -748,6 +748,63 @@ foreach (['lost' => $replay('first', 60, 0), 'with cheats' => $replay('first', 6
 foreach (['{}', '{"pid":5,"replay":[]}', json_encode(['pid' => 'x', 'replay' => $replay('first', 60)])] as $i => $body) {
     check("replay $i is refused", is_error($a = $guest->post('replay.php', $body, $own), 400, 'bad-request'), $a);
 }
+
+$own_post = static fn(int $who, string $path, array $data) => $guest->post($path, ['pid' => md5((string) $who)] + $data, $own);
+$saved = static fn(string $id) => $guest->get("saved.php?id=$id");
+$mine = $replay('first', 777);
+$a = $own_post(1, 'save.php', ['replay' => $mine, 'name' => " F\u{202e}IRST\n<b>"]);
+$id = $a->json()['id'] ?? '';
+check('a replay is saved under a short number', $a->status === 200 && preg_match('/^[A-Za-z0-9]{10}$/D', $id) === 1, $a);
+check('it comes back as it was', $saved($id)->json() === ['replay' => $mine], $saved($id));
+check('what is known about it', sql("SELECT level_key, name, time_ms, won, cheated FROM saved_replays") === [['first', 'F IRST <b>', 12950, 1, 0]], sql("SELECT level_key, name, time_ms, won, cheated FROM saved_replays"));
+check('the same one by the same and by another player', $own_post(1, 'save.php', ['replay' => $mine])->json() === ['id' => $id] && $own_post(2, 'save.php', ['replay' => $mine])->json() === ['id' => $id]
+    && number('SELECT COUNT(*) FROM saved_replays') === 1 && number('SELECT COUNT(*) FROM saved_by') === 2);
+$ids = array_map(static fn(string $text) => $own_post(1, 'save.php', ['replay' => $text])->json()['id'] ?? '', [$replay('', 60, 0), $replay('move it, fella', 60, 7)]);
+check('a lost one of an own level, and one with cheats', count(array_filter($ids)) === 2 && array_column(sql('SELECT won FROM saved_replays ORDER BY won'), 0) === [0, 1, 1], $ids);
+foreach (['nonsense' => ['replay' => 'x'], 'no replay' => [], 'a list' => ['replay' => [$mine]], 'another name' => ['replay' => $mine, 'name' => []], 'a strange key' => ['replay' => $replay("f\nirst", 60)], 'another player' => ['pid' => 'x', 'replay' => $mine]] as $what => $data) {
+    check("not saved: $what", is_error($a = $guest->post('save.php', $data + ['pid' => md5('1')], $own), 400, 'bad-request'), $a);
+}
+foreach (['', 'AAAAAAAAAA', "$id%0a", "$id'", strtolower($id) === $id ? strtoupper($id) : strtolower($id)] as $other) {
+    check('no replay under ' . json_encode($other), is_error($a = $saved($other), 404, 'not-found'), $a);
+}
+check('nor under a list', is_error($a = $guest->get("saved.php?id[]=$id"), 404, 'not-found'), $a);
+
+$see = static fn(int $who, string $text, string $key = 'first', ?Browser $by = null) => ($by ?? $guest)->post('watched.php', ['pid' => md5((string) $who), 'hash' => hash('sha256', $text), 'key' => $key], $own);
+$views = static fn(string $text) => array_column(sql("SELECT views FROM replay_views WHERE hash = UNHEX('" . hash('sha256', $text) . "') ORDER BY views"), 0);
+$see(1, $mine); $see(3, $mine); $a = $see(3, $mine);
+check('watching is counted for each player', $a->json() === ['ok' => true] && $views($mine) === [1, 2], $views($mine));
+$fast = sql("SELECT replay FROM replays WHERE level_key = 'first' AND hidden = 0 ORDER BY best_ms LIMIT 1")[0][0];
+$see(3, $fast);
+check('one of the fastest is counted too', $views($fast) === [1]);
+$see(3, $replay('first', 778)); $see(3, $fast, 'second');
+check('one that is not kept here is not', number('SELECT COUNT(*) FROM replay_views') === 3);
+$token = str_repeat('t', 43);
+sql('INSERT INTO users (id, created_at) VALUES (987654, 1), (987655, 1)');
+sql('INSERT INTO sessions VALUES (?, 987654, 1, ?, ?)', [hash('sha256', $token, true), time(), time() + 900]);
+$as = static fn(int $who) => $guest->post('watched.php', ['pid' => md5((string) $who), 'hash' => hash('sha256', $mine), 'key' => 'first'], [...$own, "Cookie: __Secure-kye_s=$token"]);
+$a = $as(9);
+check('an account that is left out is not counted', $a->json() === ['ok' => true] && $views($mine) === [1, 2], [$a, $views($mine)]);
+sql('UPDATE sessions SET user_id = 987655 WHERE user_id = 987654');
+$as(9);
+check('another account is', $views($mine) === [1, 1, 2], $views($mine));
+sql('DELETE FROM users WHERE id IN (987654, 987655)');
+foreach ([['hash' => 'x', 'key' => ''], ['hash' => [1], 'key' => ''], ['hash' => str_repeat('a', 64)], ['hash' => str_repeat('a', 64), 'key' => "\u{e9}"]] as $i => $data) {
+    check("view $i is refused", is_error($a = $own_post(1, 'watched.php', $data), 400, 'bad-request'), $a);
+}
+
+$own_post(5, 'unsave.php', ['id' => $id]);
+check('nobody else can delete it', $saved($id)->status === 200);
+$own_post(1, 'unsave.php', ['id' => $id]);
+check('it stays while somebody has saved it', $saved($id)->status === 200 && number("SELECT COUNT(*) FROM saved_by WHERE replay_id = '$id'") === 1);
+$a = $own_post(2, 'unsave.php', ['id' => $id]);
+check('then it goes, with its views', $a->json() === ['ok' => true] && $saved($id)->status === 404 && $views($mine) === [] && $views($fast) === [1], $a);
+check('deleting it again does nothing', $own_post(2, 'unsave.php', ['id' => $id])->json() === ['ok' => true]);
+check('a strange number is refused', is_error($a = $own_post(1, 'unsave.php', ['id' => "$id'"]), 400, 'bad-request'), $a);
+foreach (['save.php', 'unsave.php', 'watched.php'] as $path) {
+    check("$path from another site is refused", is_error($a = $guest->post($path, '{}', ['Content-Type: application/json', 'Origin: https://evil.example']), 403, 'origin'), $a);
+    check("$path is a POST", $guest->get($path)->status === 405);
+}
+
 check('a replay from another site is refused', is_error($a = $guest->post('replay.php', '{}', ['Content-Type: application/json', 'Origin: https://evil.example']), 403, 'origin'), $a);
 check('none of these was kept', number('SELECT COUNT(*) FROM replays') === $rows);
 
@@ -815,6 +872,10 @@ check('unlink', $many(static fn() => $b->post('unlink.php', '{}'), 30));
 check('export', $many(static fn() => $b->get('export.php'), 20));
 check('report', $many(static fn() => $guest->post('report.php', '{"message":"x"}', $own), 10));
 check('replay', $many(static fn() => $guest->post('replay.php', '{}', $own), 200));
+foreach (['save' => 60, 'unsave' => 300, 'watched' => 300] as $path => $limit) {
+    check($path, $many(static fn() => $guest->post("$path.php", '{}', $own), $limit));
+}
+check('saved', $many(static fn() => $guest->get('saved.php?id=x'), 600));
 fresh_limits();
 $b->get('login.php?provider=google');
 check('no address is stored', number('SELECT COUNT(*) FROM rate_limits WHERE LENGTH(bucket) = 32') === 1);

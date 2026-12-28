@@ -12,7 +12,7 @@ import { h, button, fill } from './ui.js';
 import { fromLink, toLink, clean } from './share.js';
 import * as replays from './replay.js';
 import { showResult } from './result.js';
-import { showLevels, showSettings, showHelp, showAccount, saveReplay } from './screens.js';
+import { showLevels, showSettings, showHelp, showAccount } from './screens.js';
 import { Editor } from './editor.js';
 import * as i18n from './i18n.js';
 import { t, tn } from './i18n.js';
@@ -140,14 +140,19 @@ async function importOld() {
   });
 }
 
-function openLink() {
+// The replay of a link, or null: either it is in the link itself or it is kept on the site under a short number.
+async function replayOf(code) {
+  return replays.fromCode(replays.isNumber(code) ? await app.account.savedReplay(code) || '' : code);
+}
+
+async function openLink() {
   const m = /^#(level|replay)=([\w-]+)$/.exec(location.hash);
   if (!m) return;
   history.replaceState(null, '', location.pathname);
-  const replay = m[1] === 'replay' && replays.fromCode(m[2]), level = m[1] === 'level' && fromLink(m[2]);
+  const replay = m[1] === 'replay' && await replayOf(m[2]), level = m[1] === 'level' && fromLink(m[2]);
   app.account.report('link_opened', { reason: replay || level ? m[1] : m[1] + ', not readable' });
   if (m[1] === 'replay') {
-    return replay ? watch(replay) : ui.note(t('This link does not hold a replay.'));
+    return replay ? watch(replay) : ui.note(replays.isNumber(m[2]) ? t('The replay could not be loaded. It may have been deleted.') : t('This link does not hold a replay.'));
   }
   if (level) play(level, 'link');
   else ui.note(t('This link does not hold a level.'));
@@ -238,8 +243,11 @@ function cheat() {
 
 // Only the built-in levels are counted. Names as Kye for Unity sends them.
 function tell(event, level, more) {
-  const byAuto = !!recorder && recorder.auto;
-  if (game.key) app.account.report(event, { level, ...more, ...((app.store.cheats.length || byAuto) && { cheats: true }), ...(byAuto && { autoplay: true }) });
+  if (!game.key) return;
+  const byAuto = !!recorder && recorder.auto, on = [...app.store.cheats, ...(byAuto ? ['autoplay'] : [])];
+  // One that was on earlier in this level and is off by now.
+  if (world.cheated && !on.some(c => c !== 'unlock')) on.push('earlier');
+  app.account.report(event, { level, ...more, ...(on.length && { cheats: true, which: on.join(', ') }), ...(byAuto && { autoplay: true }) });
 }
 
 // The level that was played is given up for something else.
@@ -299,6 +307,7 @@ function replayText(r) {
 function watch(replay) {
   auto.stop();
   app.account.report('replay_watched', { level: app.keys.includes(replay.key) ? replay.key : undefined });
+  app.account.watched(replays.toCode(replay), replay.key);
   ui.closeAll();
   start({ key: null, level: replay.level, from: 'replay', replay });
   resume();
@@ -322,12 +331,13 @@ function replayOver() {
     !same && h('p', { class: 'soft' }, t('It went differently from when it was played. It may come from another version of the game.')),
     h('div', { class: 'stack' },
       button(t('Watch again'), 'green', restart, { 'data-first': true }),
-      h('div', { class: 'pair' }, button(t('Save replay'), 'yellow', () => keepReplay(replay)), button(t('Save as a file'), 'blue', () => saveReplay(replay))),
+      button(t('Save replay'), 'yellow', () => keepReplay(replay)),
       h('div', { class: 'pair' }, button(t('Levels'), 'blue', () => showLevels(app)), button(t('Main menu'), 'grey', toMenu))))), { back: () => {} });
 }
 
 function keepReplay(replay) {
   const kept = replays.keep(replay);
+  if (kept) app.account.saveReplay(replays.toCode(replay), replay.level.name);
   ui.note(kept ? t('Saved. It is under Levels, Replays.') : t('There is no room for another replay. Delete some under Levels, Replays.'));
   return kept;
 }
@@ -391,7 +401,7 @@ const ACTIONS = {
   account: () => showAccount(app),
 };
 
-Object.assign(app, { playKey, play, watch, levelOf, applySettings, input, edit(key) { app.account.report('editor_opened', { level: key }); app.editor.open(levelOf(key)); }, toMenu, world: () => world, game: () => game });
+Object.assign(app, { playKey, play, watch, replayOf, levelOf, applySettings, input, edit(key) { app.account.report('editor_opened', { level: key }); app.editor.open(levelOf(key)); }, toMenu, world: () => world, game: () => game });
 app.editor = new Editor(app);
 
 // ---- The bar ------------------------------------------------------------------------------------------------------

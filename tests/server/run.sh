@@ -49,6 +49,7 @@ return [
     'insecure_test' => true,
     'events' => '/events',
     'replays' => true,
+    'not_counted' => [987654],
     'providers' => [
         'google' => ['client_id' => 'client-google', 'client_secret' => 'secret-of-google',
             'authorize' => 'http://provider:8080/google/authorize', 'token' => 'http://provider:8080/google/token', 'keys' => 'http://provider:8080/google/keys'],

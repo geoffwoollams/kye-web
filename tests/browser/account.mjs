@@ -33,7 +33,7 @@ async function device(browser, name) {
   const d = {
     get page() { return page; }, context, told,
     ready: () => ready(30000),
-    open: async () => { await go(() => page.goto(HOME, { timeout: 12000, waitUntil: 'commit' })); await d.ready(); },
+    open: async (address = HOME) => { await go(() => page.goto(address, { timeout: 12000, waitUntil: 'commit' }), address); await d.ready(); },
     reload: async () => { await go(() => page.reload({ timeout: 12000, waitUntil: 'commit' })); await d.ready(); },
     best: () => page.evaluate(() => kye.store.best),
     finish: (key, ms) => page.evaluate(([k, t]) => { kye.store.finish(k, t); kye.store.played(k); }, [key, ms]),
@@ -161,6 +161,21 @@ async function all(kind) {
   await e.page.click('#report >> text="Send"');
   await e.page.waitForFunction(() => /was sent/.test(document.getElementById('note').textContent));
 
+  // A saved replay gets a short link from the server, which opens in another browser and goes with the replay.
+  await e.page.evaluate(() => { kye.toMenu(); kye.playKey('first'); });
+  await e.page.waitForTimeout(250);
+  for (let n = 0; n < 12 && await e.page.evaluate(() => kye.world().state !== 'complete'); n++) { await e.page.keyboard.press('ArrowRight'); await e.page.waitForTimeout(100); }
+  await e.page.click('#complete >> text="Save replay"');
+  await e.page.waitForFunction(() => JSON.parse(localStorage.getItem('kye_replays'))[0].id);
+  const code = await e.page.evaluate(() => JSON.parse(localStorage.getItem('kye_replays'))[0]);
+  const f = await device(browser, name + ' F');
+  await f.open(HOME + '#replay=' + code.id);
+  await f.page.waitForFunction(() => window.kye && kye.game && kye.game().replay);
+  assert.equal(await f.page.evaluate(async id => (await kye.replayOf(id)).steps, code.id), code.steps);
+  await e.page.evaluate(k => { const l = JSON.parse(localStorage.getItem('kye_replays')); localStorage.setItem('kye_replays', JSON.stringify(l.filter(r => r.id !== k.id))); return kye.account.unsaveReplay(k.id); }, code);
+  assert.equal(await f.page.evaluate(id => kye.replayOf(id), code.id), null);
+  await e.page.evaluate(() => { kye.toMenu(); });
+
   // An error on the way there and back shows the game.
   await e.page.goto(HOME + 'api/login.php?provider=nobody');
   assert.equal(e.page.url().replace(/#.*/, ''), HOME);
@@ -176,6 +191,8 @@ async function all(kind) {
   console.log('ok  ', name);
 }
 
+// A page of a stuck browser never answers.
+setTimeout(() => { console.log('FAIL not over after 150 s'); process.exit(1); }, 150000).unref();
 const results = await Promise.allSettled([chromium, firefox, webkit].map(all));
 for (const r of results) if (r.status === 'rejected') console.log('FAIL', r.reason.stack);
 if (errors.length) console.log(errors.join('\n'));

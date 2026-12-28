@@ -1,5 +1,6 @@
 // The player's account. A guest needs none of this: every call may fail and the game goes on.
 import { t } from './i18n.js';
+import * as replays from './replay.js';
 
 const API = 'api/';
 
@@ -12,7 +13,8 @@ export class Account {
     this.providers = [];
     this.csrf = null;
     this.events = '';
-    this.replays = false; // whether the server wants the replays of new best times
+    this.replays = false; // whether the server keeps replays
+    this.views = []; // replays that were watched before it was known whether the server keeps them
     this.waiting = []; // events that could not be sent yet
     this.reached = false;
     this.busy = null;
@@ -38,6 +40,8 @@ export class Account {
       this.replays = s.replays === true;
       this.reached = true;
       this.flush();
+      for (const v of this.views.splice(0)) this.watched(...v);
+      this.forget();
       // The answer brought the cookie back as it was when it was asked.
       if (this.store.bake()) this.later();
     } catch (e) { this.reached = false; }
@@ -154,6 +158,60 @@ export class Account {
       fetch(this.events, { method: 'POST', keepalive: true, credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(all) })
         .catch(() => { if (this.waiting.length < 50) this.waiting.push(all); });
     }
+  }
+
+  // What has to do with replays needs no account either. The browser's number says whether it is the same player.
+  async replayPost(name, data, seconds = 15, credentials = 'omit') {
+    const r = await fetch(API + name + '.php', { method: 'POST', credentials, cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pid: this.store.pid, ...data }), signal: AbortSignal.timeout(seconds * 1000) });
+    if (!r.ok) throw new Error('http ' + r.status);
+    return r.json();
+  }
+
+  // The site keeps a replay that is kept here, under a short number for links. Gives the number, or nothing if it can't be had now.
+  async saveReplay(code, name) {
+    const had = replays.numberOf(code);
+    if (had || !this.replays || code.length > 60000) return had;
+    try {
+      const { id } = await this.replayPost('save', { replay: code, name }, 8);
+      if (!replays.isNumber(id)) return undefined;
+      if (replays.setNumber(code, id)) {
+        replays.setGone(replays.gone().filter(i => i !== id)); // deleted before, and saved again
+        return id;
+      }
+      this.unsaveReplay(id); // deleted here in the meantime
+    } catch (e) { /* the link can hold the replay itself */ }
+    return undefined;
+  }
+
+  unsaveReplay(id) {
+    replays.setGone([...replays.gone().filter(i => i !== id), id]);
+    return this.forget();
+  }
+
+  // Without a connection this waits until there is one.
+  async forget() {
+    if (!this.replays) return;
+    for (const id of replays.gone()) {
+      try { await this.replayPost('unsave', { id }); } catch (e) { return; }
+      replays.setGone(replays.gone().filter(i => i !== id));
+    }
+  }
+
+  async savedReplay(id) {
+    try {
+      const r = await fetch(API + 'saved.php?id=' + id, { credentials: 'omit', signal: AbortSignal.timeout(15000) }), { replay } = await r.json();
+      return r.ok && typeof replay === 'string' ? replay : null;
+    } catch (e) { return null; }
+  }
+
+  // The site counts how often the replays it keeps are watched.
+  async watched(code, key) {
+    if (!this.reached) { if (this.views.push([code, key]) > 20) this.views.shift(); return; }
+    if (!this.replays) return;
+    try {
+      const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code));
+      await this.replayPost('watched', { hash: Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join(''), key }, 15, 'same-origin');
+    } catch (e) { /* not counted */ }
   }
 
   // The server keeps the fastest ones of each level.

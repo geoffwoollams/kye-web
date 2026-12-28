@@ -4,7 +4,7 @@
 
 **Levels** (`src/data/levels.txt`): by Colin Garbutt and the community authors who have made and shared levels since. Their names and messages are kept in the levels. They are not covered by the licence of this program.
 
-**Pictures** (`src/assets/sprites.png`, and Kye in the icons): drawn by Colin Garbutt for Kye. With thanks to him. They are not covered by the licence of this program.
+**Pictures** (`src/assets/sprites.png`, and Kye in the icons): drawn by Colin Garbutt for Kye. With thanks to him. They are not covered by the licence of this program. The golden key, the lock, the pressure plate and the gate in `sprites.png` are not his, and belong to the program.
 
 **Quicksand** (`src/assets/quicksand.woff2`): the font of the menus, as packaged by Google Fonts and Fontsource, under the licence below.
 

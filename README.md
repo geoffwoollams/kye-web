@@ -13,6 +13,7 @@ Kye is a puzzle game by Colin Garbutt from 1992. You are the green circle. Colle
 - Keyboard, mouse, touch and controller.
 - Your best times are kept in the browser. Sign in with Google or Discord to continue on another device.
 - A level editor. Levels can be passed on as a link, as a `.k64` or `.kye` file, or as `K64_…_K64` text.
+- Golden keys and locks, and pressure plates that open gates, for your own levels.
 - Levels can have rules of their own: a time limit, which Kye has to beat or to survive, a move limit, one, three or unlimited lives, and darkness.
 - Replays: save a game you finished or lost, watch it again, and pass it on as a link.
 - It can be installed, and works without a connection after the first visit.
@@ -49,4 +50,4 @@ Copyright (C) 2026 Geoff Woollams. The program is free software under the GNU Ge
 
 One term is added under section 7(b) of the GPL 3: the attribution **"Based on kye-web by Geoff Woollams, https://github.com/geoffwoollams/kye-web"** must be kept in every copy, modified version and work based on it, and so must that of the game it is based on, "Based on Kye by Geoff Woollams, https://github.com/geoffwoollams/Kye". [NOTICE](NOTICE) says where.
 
-The licence covers the program only, not the levels, which belong to their authors, nor the pictures, which are Colin Garbutt's, nor the other parts listed in [THIRD-PARTY.md](THIRD-PARTY.md).
+The licence covers the program only, not the levels, which belong to their authors, nor Colin Garbutt's pictures, nor the other parts listed in [THIRD-PARTY.md](THIRD-PARTY.md).

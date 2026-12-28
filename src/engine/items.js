@@ -62,6 +62,11 @@ const DEFS = {
   sploder: { code: '!', stickable: true, pushable: true, round: 5, clocker: true, anticlocker: true, sploder: true },
   tracker: { code: '#', ...monster, enemy: 0.5, smart: true },
   guard: { code: '%', splodable: true, stickable: true, kills: true, enemy: 0.3, guard: true, rot: -90 },
+  // The items that Kye for Unity doesn't have.
+  key: { code: 'k', key: true, contact: true, splodable: true, walkable: true },
+  lock: { code: 'X', wall: true, lock: true },
+  plate: { code: 'P', plate: true },
+  gate: { code: 'G', wall: true, gate: true },
   // Only ever made by a timer that counts down.
   timer2: {},
   timer1: {},
@@ -70,7 +75,7 @@ const DEFS = {
 for (let n = 0; n <= 9; n++) Object.assign(DEFS['timer' + n], block, { walkable: true, timer: true, next: n ? 'timer' + (n - 1) : null });
 
 const FLAGS = ['kye', 'diamond', 'wall', 'contact', 'splodable', 'walkable', 'stickable', 'pushable', 'canPush', 'kills', 'bouncer',
-  'reverse', 'clocker', 'anticlocker', 'door', 'blackhole', 'sploder', 'stickerUD', 'stickerLR', 'smart', 'guard', 'timer'];
+  'reverse', 'clocker', 'anticlocker', 'door', 'blackhole', 'sploder', 'stickerUD', 'stickerLR', 'smart', 'guard', 'timer', 'key', 'lock', 'plate', 'gate'];
 
 export const KINDS = {};
 export const BY_CODE = {};
@@ -79,7 +84,7 @@ for (const name in DEFS) {
   const kind = { name, code: d.code || null, round: d.round || 0, dir: d.dir || NONE, rot: d.rot || 0,
     forward: d.forward || 0, enemy: d.enemy || 0, auto: d.auto || 0, spawns: d.spawns || null, next: d.next || null };
   for (const f of FLAGS) kind[f] = !!d[f];
-  // Walls, earth, diamonds, doors and Kye never do anything by themselves.
+  // Walls, earth, diamonds, keys, doors and Kye never do anything by themselves.
   kind.works = kind.stickable || !!(kind.forward || kind.enemy || kind.auto || kind.blackhole || kind.timer || kind.sploder);
   KINDS[name] = kind;
   if (kind.code) BY_CODE[kind.code] = kind;

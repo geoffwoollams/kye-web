@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-# Takes the game's pictures from Kye for Unity: src/assets/sprites.png, and which picture each item shows (src/view/pictures.js).
+# Takes the game's pictures from Kye for Unity and adds those of the items it doesn't have: src/assets/sprites.png, and which
+# picture each item shows (src/view/pictures.js).
 # Usage: tools/pictures.py KYE_UNITY_FOLDER          (needs Pillow)
 import json, pathlib, re, sys
 from PIL import Image
@@ -15,6 +16,31 @@ image = Image.open(assets / 'Sprites/orig.png').convert('RGBA')
 FREE = (5, 0)  # an empty cell of the sheet, for the sploder
 box = (FREE[0] * 16, FREE[1] * 16, FREE[0] * 16 + 16, FREE[1] * 16 + 16)
 image.paste(Image.open(assets / 'Sprites/sploder.png').convert('RGBA'), box)
+
+# The pictures of the items that only this game has: cells 145 to 150.
+INKS = {'k': (0, 0, 0), 'o': (255, 215, 0), 'g': (192, 192, 192), 'y': (255, 255, 0), 'G': (0, 255, 0)}
+OWN = '''
+................ gggggggggggggggg kkkkkkkkkkkkkkkk kkkkkkkkkkkkkkkk kkkkkk....kkkkkk kkkkkk....kkkkkk
+................ gggggggggggggggg kggggggggggggggk kggggggggggggggk kyyyyk....kyyyyk kGGGGk....kGGGGk
+................ ggkkkkkkkkkkkkgg kggggggggggggggk kggggggggggggggk kyyyyk....kyyyyk kGGGGk....kGGGGk
+...kkk.......... ggkooooooooookgg kkkkkkkkkkkkkkkk kkkkkkkkkkkkkkkk kyykkk....kkkyyk kGGkkk....kkkGGk
+..koook......... ggkooookkooookgg .kggk.kggk.kggk. .kkkk.kkkk.kkkk. kyyk........kyyk kGGk........kGGk
+.koooookkkkkkkk. ggkoookkkkoookgg kkkkkkkkkkkkkkkk ................ kkkk........kkkk kkkk........kkkk
+koookooooooooook ggkoookkkkoookgg kggggggggggggggk ................ ................ ................
+kook.koooooooook ggkooookkooookgg kggggggggggggggk ................ ................ ................
+koookookkkookook ggkooookkooookgg kkkkkkkkkkkkkkkk ................ ................ ................
+.koooook.kookook ggkoookkkkoookgg .kggk.kggk.kggk. ................ ................ ................
+..koook...kk.kk. ggkoookkkkoookgg kkkkkkkkkkkkkkkk ................ kkkk........kkkk kkkk........kkkk
+...kkk.......... ggkooooooooookgg kggggggggggggggk ................ kyyk........kyyk kGGk........kGGk
+................ ggkooooooooookgg kggggggggggggggk ................ kyykkk....kkkyyk kGGkkk....kkkGGk
+................ ggkkkkkkkkkkkkgg kkkkkkkkkkkkkkkk ................ kyyyyk....kyyyyk kGGGGk....kGGGGk
+................ gggggggggggggggg .kggk.kggk.kggk. ................ kyyyyk....kyyyyk kGGGGk....kGGGGk
+................ gggggggggggggggg .kkkk.kkkk.kkkk. ................ kkkkkk....kkkkkk kkkkkk....kkkkkk
+'''.split()
+for n in range(6):
+    for y in range(16):
+        for x, ink in enumerate(OWN[y * 6 + n]):
+            if ink != '.': image.putpixel(((n + 1) * 16 + x, 18 * 16 + y), INKS[ink] + (255,))
 image.save(here / 'src/assets/sprites.png', optimize=True)
 
 names = dict(re.findall(r'^      (\w+): (-?\d+)$', meta[meta.index('nameFileIdTable:'):], re.M))
@@ -51,6 +77,8 @@ for prefab in sorted((assets / 'Prefabs/Items').glob('*.prefab')):
     angle = re.search(r'm_LocalEulerAnglesHint: \{x: 0, y: 0, z: (-?\d+)\}', text.split('--- !u!4 ')[1])
     if 'door' in prefab.name and angle[1] != '0': entry['rot'] = int(angle[1])
     table[prefab.stem.lower().replace('blockround', 'blockrocky')] = entry
+
+table = dict(sorted({**table, 'key': {'cells': [145]}, 'lock': {'cells': [146]}, 'gate': {'cells': [147, 148]}, 'plate': {'cells': [149, 150]}}.items()))
 
 (here / 'src/view/pictures.js').write_text(
     '// Made by tools/pictures.py. cells: number in the sheet, eight to a row.\nexport const PICTURES = {\n'

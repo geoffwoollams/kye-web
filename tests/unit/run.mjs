@@ -17,6 +17,7 @@ import { Memory, Pilot } from '../../src/auto/planner.js';
 import { ALTERED, fingerprint } from '../../src/boards.js';
 import { boardsFile } from '../../tools/boards.mjs';
 import { Store } from '../../src/store.js';
+import { items } from './items.mjs';
 
 const text = fs.readFileSync(path.join(import.meta.dirname, '../../src/data/levels.txt'), 'utf8').replace(/^=/, '');
 const levels = text.split('\n=').map(t => ({ key: t.slice(0, t.indexOf('\n')), level: parseLevel(t.slice(t.indexOf('\n') + 1)) }));
@@ -548,5 +549,6 @@ test('Ctrl and a letter on every keyboard', () => {
   assert.deepEqual([is('KeyZ', 'w'), is('KeyZ', 'y'), is('KeyZ', ';'), is('KeyW', 'ц'), is('KeyZ', 'Dead'), is('KeyZ', 'Process')], Array(6).fill(false));
 });
 
+items(test);
 await import('./texts.mjs');
 console.log(`PASS ${done}`);

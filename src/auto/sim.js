@@ -18,7 +18,7 @@ const mark = (cell, kind) => marks[cell * KIND_LIST.length + NUMBER.get(kind)];
 
 const moves = kind => !!(kind.forward || kind.enemy || kind.timer);
 const PLAIN = ['level', 'clock', 'times', 'kinds', 'now', 'nextMove', 'firstDelay', 'rawX', 'rawY', 'follow', 'lastAuto', 'god', 'endless', 'cheated', 'count', 'dead', 'lives', 'allLives', 'limit',
-  'survive', 'maxMoves', 'moves', 'sight', 'elapsed', 'state', 'reason', 'running', 'startX', 'startY', 'hasDiamonds', 'diamonds', 'spare'];
+  'survive', 'maxMoves', 'moves', 'sight', 'elapsed', 'state', 'reason', 'running', 'startX', 'startY', 'hasDiamonds', 'diamonds', 'spare', 'keys', 'locked', 'plates', 'gates'];
 
 // Without a sticker on the board nothing that only lies there does anything in its turn, and it needs no copy until it moves.
 const nothing = new Set(KIND_LIST.filter(kind => kind.stickable && !(kind.forward || kind.enemy || kind.auto || kind.blackhole || kind.timer || kind.sploder || kind.stickerUD || kind.stickerLR)));
@@ -139,6 +139,12 @@ export class Sim extends World {
     this.turn = -1;
   }
 
+  // Everything has had its turn by then.
+  tickGates() {
+    this.turn = Infinity;
+    super.tickGates();
+  }
+
   far(item) { return !item.stuck && (this.near === null || !this.near[item.px * HEIGHT + item.py]); }
 
   tickItem(item) {
@@ -192,7 +198,7 @@ export class Sim extends World {
   destroy(item, effect) {
     super.destroy(item, effect);
     if (this.lazy && idle(item.kind)) item.alive = true; // other copies still have it
-    if (item.kind.contact) item.alive = true;
+    if (item.kind.contact || item.kind.lock) item.alive = true;
   }
 
   // spare: how many lives may be given for coming back somewhere else. The next death after that ends it.
@@ -241,7 +247,7 @@ export class Sim extends World {
   // Whether everything lies still, or moves only where it doesn't matter: then it makes no difference how long Kye walks.
   // room: the cells that Kye can walk to (see explore).
   quiet(room) {
-    if (this.replaced.length || this.limit) return false;
+    if (this.replaced.length || this.limit || this.plates.length) return false;
     for (const i of this.thinkers) {
       const { kind } = i;
       if (kind.forward) { if (!i.stuck && this.now - i.moved <= (kind.bouncer ? 34 : 8)) return false; }
@@ -296,7 +302,7 @@ const itemData = (i, world) => ({ ...i, kind: i.kind.name, motion: null, off: wo
 // Everything that the rest of the game depends on, as plain data.
 export function pack(world) {
   const data = { level: world.level, random: world.random.state, plain: {}, kye: null, thinkers: [], replaced: [], others: [] }, seen = new Set([world.kye]);
-  for (const name of PLAIN) if (!['level', 'clock', 'times', 'kinds'].includes(name)) data.plain[name] = world[name];
+  for (const name of PLAIN) if (!['level', 'clock', 'times', 'kinds', 'plates', 'gates'].includes(name)) data.plain[name] = world[name];
   data.kye = itemData(world.kye, world);
   for (const list of ['thinkers', 'replaced']) for (const i of world[list]) { seen.add(i); data[list].push(itemData(i, world)); }
   for (const i of world.grid) if (i !== null && !seen.has(i)) data.others.push(itemData(i, world));
@@ -314,6 +320,11 @@ export function unpack(data) {
   w.near = new Uint8Array(CELLS);
   w.items = [];
   const back = (i, own) => {
+    if (i.kind === 'gate') { // the one that the list has
+      const gate = w.gates.find(g => g.px === i.px && g.py === i.py);
+      w.put(gate.px, gate.py, gate);
+      return gate;
+    }
     const item = { ...i, kind: KINDS[i.kind], moved: w.now, asleep: false };
     if (!i.off) w.put(item.px, item.py, item);
     if (own) w.items.push(item);

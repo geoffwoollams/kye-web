@@ -84,7 +84,7 @@ function clockOf(start) {
 
 function board(n) {
   const r = numbers(n * 7919 + 13);
-  const codes = Object.keys(BY_CODE).filter(c => c !== 'K');
+  const codes = Object.keys(BY_CODE).filter(c => !'KkXPG'.includes(c)); // Kye for Unity doesn't have the last four
   // Some boards use few kinds, so that these meet each other often.
   const some = n % 3 ? Array.from({ length: r.int(2, 9) }, () => codes[r.int(0, codes.length)]) : codes;
   const fill = r.int(5, n % 5 ? 45 : 95);

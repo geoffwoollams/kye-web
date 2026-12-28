@@ -950,6 +950,62 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['small pictur
   list = await settled(d => d.length && d[0].n === 0);
 }]);
 
+for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['keys, locks, plates and gates', engine, { viewport: { width: 1000, height: 760 } }, async ({ open }) => {
+  const page = await open(), count = () => page.textContent('#key-count');
+  // Whether a cell of the board comes to look like that. part: where in the cell.
+  const looks = (x, y, part, how) => page.waitForFunction(([x, y, part, how]) => {
+    const c = document.getElementById('board'), s = c.width / 30, d = c.getContext('2d').getImageData(Math.floor((x + part) * s), Math.floor((y + part) * s), 1, 1).data;
+    return new RegExp(how).test([...d].slice(0, 3).join());
+  }, [x, y, part, how]);
+  const shut = '^(?!255,255,255)', free = '^255,255,255$', corner = 1.5 / 16;
+  const at = async (x, y) => { await page.waitForFunction(([x, y]) => kye.world().kye.x === x && 19 - kye.world().kye.y === y, [x, y]); };
+  const go = async (key, x, y) => { await page.keyboard.press('Arrow' + key); await at(x, y); };
+  await page.evaluate(() => kye.playKey(kye.keys[0]));
+  assert.equal(await page.locator('#keys').isVisible(), false, 'only where there are any');
+  await play(page, board('Kk X P', '', '      G *'));
+  assert(await page.locator('#keys').isVisible());
+  assert.equal(await page.getAttribute('#keys', 'aria-label'), 'Golden keys');
+  assert.equal(await count(), '0');
+  await looks(7, 3, 0.5, shut);
+  await looks(6, 1, corner, '^25\\d,25\\d,0$');
+  await go('Right', 2, 1);
+  assert.equal(await count(), '1');
+  await go('Right', 3, 1);
+  await go('Right', 4, 1);
+  assert.equal(await count(), '0');
+  await go('Right', 5, 1);
+  await go('Right', 6, 1);
+  await looks(7, 3, 0.5, free);
+  await looks(6, 1, corner, '^0,2\\d\\d,0$'); // pressed
+  await go('Down', 6, 2);
+  await looks(7, 3, 0.5, shut);
+  // Off to the diamond another way, then the replay.
+  for (const [key, x, y] of [['Right', 7, 2], ['Right', 8, 2], ['Right', 9, 2]]) await go(key, x, y);
+  await page.keyboard.press('ArrowDown');
+  await until(page, 'complete');
+  await page.click('#complete >> text="Save replay"');
+  await page.click('#complete >> text="Levels"');
+  await page.click('#levels >> text="Replays"');
+  await page.locator('#replays .level button').first().click();
+  await page.waitForFunction(() => document.getElementById('key-count').textContent === '1');
+  await until(page, 'replay-over');
+  assert.doesNotMatch(await page.textContent('#replay-over'), /differently/);
+  await page.click('#replay-over >> text="Main menu"');
+  // In the editor.
+  await page.click('[data-go=editor]');
+  const b = await page.locator('#editor .area canvas').boundingBox();
+  for (const [n, name] of ['Golden key', 'Lock', 'Pressure plate', 'Gate'].entries()) {
+    await page.click(`#items [aria-label="${name}"]`);
+    await page.mouse.click(b.x + (n + 5.5) * b.width / 30, b.y + 5.5 * b.height / 20);
+    await page.mouse.click(b.x + 0.5 * b.width / 30, b.y + (n + 5.5) * b.height / 20); // not on the border
+  }
+  assert.equal(await page.evaluate(() => kye.editor.level.rows.slice(1, 19).join('').replace(/[ 5]/g, '')), 'KkXPG');
+  assert.deepEqual(await page.evaluate(() => kye.editor.level.rows.map(r => r[0]).join('')), '5'.repeat(20));
+  await page.click('#editor >> text=Play');
+  await until(page, 'game');
+  assert.deepEqual(await page.evaluate(() => [kye.world().locked, kye.world().plates.length, kye.world().gates.length]), [true, 1, 1]);
+}]);
+
 jobs.push(['controller', 'chromium', {}, async ({ open }) => {
   const page = await open();
   await page.evaluate(() => {
@@ -1686,7 +1742,18 @@ async function tour(page, say, look) {
   await page.evaluate(() => { kye.store.settings.autoplay = true; kye.applySettings(); });
   await page.locator('#autoplay').waitFor();
   await look('game-autoplay');
-  await page.evaluate(() => { delete kye.store.settings.autoplay; kye.applySettings(); });
+  // The bar at its fullest.
+  await page.evaluate(() => {
+    kye.store.settings.back = innerWidth >= 360;
+    const l = kye.levelOf('first'), rows = l.rows.slice();
+    rows[1] = rows[1].slice(0, 20) + 'kXPG' + rows[1].slice(24);
+    kye.play({ ...l, rows, options: { time: 600, moves: 99 } }, 'link');
+    Object.assign(kye.world(), { keys: 12, diamonds: 24 });
+  });
+  await page.locator('#keys').waitFor();
+  await page.waitForTimeout(100);
+  await look('game-keys');
+  await page.evaluate(() => { delete kye.store.settings.autoplay; delete kye.store.settings.back; kye.applySettings(); });
   await escape();
   await press('#pause', 'Main menu');
   await page.click('[data-go=editor]');
@@ -1716,7 +1783,7 @@ async function tour(page, say, look) {
 const fits = async (page, what, folder) => {
   if (folder && shots) await page.screenshot({ path: `${shots}/${folder}-${what}.png` });
   const bad = await page.evaluate(() => {
-    const seen = [...document.querySelectorAll('button, canvas, h2, h3, input, select, .b, .field, .row > span, #time, #moves, #lives, #diamonds, #note.on')].filter(e => e.offsetParent !== null && !e.closest('.rain'));
+    const seen = [...document.querySelectorAll('button, canvas, h2, h3, input, select, .b, .field, .row > span, #time, #moves, #lives, #diamonds, #keys, #note.on')].filter(e => e.offsetParent !== null && !e.closest('.rain'));
     return seen.filter(e => {
       const r = e.getBoundingClientRect(), wide = r.left < -1 || r.right > innerWidth + 1;
       if (e.style.overflowWrap === 'anywhere') return true; // a word is broken

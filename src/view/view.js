@@ -148,6 +148,14 @@ export class View {
       else this.mark(item.view.x, item.view.y, wide(item.view.rot));
     }
     this.drawn.length = kept;
+    this.floor = [world.plates, world.gates];
+    for (const list of this.floor) for (const item of list) {
+      const { cells } = PICTURES[item.kind.name], cell = cells[world.active(item) ? 1 : 0];
+      if (!item.view) item.view = { x: item.px, y: item.py, cell: -1, rot: 0 };
+      if (cell === item.view.cell) continue;
+      item.view.cell = cell;
+      this.mark(item.px, item.py);
+    }
     this.effects(dt, world);
     this.light(world);
 
@@ -218,6 +226,8 @@ export class View {
     }
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, WIDTH * s, HEIGHT * s);
+    const [plates, gates] = this.floor, flat = ({ view }) => { if (this.covers(view.x, view.y)) this.picture(view); };
+    plates.forEach(flat);
     let above = false;
     for (const item of this.drawn) {
       const v = item.view;
@@ -232,6 +242,7 @@ export class View {
     }
     ctx.globalAlpha = 1;
     if (above) for (const item of this.drawn) if (item.kind.door && this.covers(item.view.x, item.view.y)) this.picture(item.view);
+    gates.forEach(flat); // Kye and all others go through below the bars
     for (const p of this.sparks) this.burst(p);
     if (this.lamp) this.dark();
     ctx.restore();

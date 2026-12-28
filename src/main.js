@@ -113,6 +113,7 @@ async function prepare(words) {
   app.account = new Account(app.store);
   view = new View(canvas, sheet);
   drawIcon($('diamonds').firstElementChild, sheet, 'diamond', 32);
+  drawIcon($('keys').firstElementChild, sheet, 'key', 32);
   input.setKeys(app.store.settings.keys);
   if (app.store.settings.typed) Object.assign(input.typed, app.store.settings.typed);
   input.onTyped = () => app.store.change(() => { app.store.settings.typed = { ...input.typed }; });
@@ -421,12 +422,14 @@ app.editor = new Editor(app);
 let shown = {};
 function bar(force) {
   if (force || shown.diamonds !== world.diamonds) $('diamond-count').textContent = shown.diamonds = world.diamonds;
+  if (force || shown.keys !== world.keys) $('key-count').textContent = shown.keys = world.keys;
   if (force) {
     const all = world.allLives;
     fill($('lives'), ...Array.from({ length: all === Infinity ? 1 : all }, () => h('i', {})), ...(all === Infinity ? [h('b', {}, '∞')] : []));
     $('time').classList.toggle('up', !world.limit);
     $('time').setAttribute('aria-label', world.limit ? t('Time left') : t('Time'));
     $('moves').hidden = !world.maxMoves;
+    $('keys').hidden = !world.locked;
   }
   if (force || shown.lives !== world.lives) {
     shown.lives = world.lives;
@@ -493,6 +496,7 @@ function autoLabel() {
   if (auto.on && !autoAllowed()) auto.stop();
   const b = $('autoplay'), on = auto.on;
   b.hidden = !autoAllowed();
+  $('bar').classList.toggle('tight', world.locked && !b.hidden);
   b.setAttribute('aria-pressed', on);
   const slow = auto.slow;
   b.classList.toggle('thinking', slow);
@@ -615,7 +619,7 @@ function ended() {
   ui.open(s, { back: () => {} });
 }
 
-const SOUNDS = { diamond: 'diamond', pop: 'pop', death: 'death', blackhole: 'blackhole', boom: 'boom', kill: 'kill' };
+const SOUNDS = { diamond: 'diamond', pop: 'pop', death: 'death', blackhole: 'blackhole', boom: 'boom', kill: 'kill', key: 'diamond', unlock: 'pop', gate: 'pop' };
 
 function events(list) {
   for (const [what, x, y] of list) {

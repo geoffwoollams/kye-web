@@ -106,6 +106,9 @@ export class World {
     return inside(x, y);
   }
 
+  // Whether Kye can clear it out of the way by walking into it.
+  clears(item) { return item.kind.contact || (item.kind.lock && this.keys > 0); }
+
   canBePushed(item, dx, dy) {
     if (!item.pushable) return false;
     const x = item.px + dx, y = item.py + dy;
@@ -120,7 +123,7 @@ export class World {
     const spot = this.at(x, y);
     if (spot === null || spot.kind.blackhole) return true;
     if (spot.kind.door) return spot.dx === dx && spot.dy === dy;
-    return spot.kind.contact || this.canBePushed(spot, dx, dy);
+    return this.clears(spot) || this.canBePushed(spot, dx, dy);
   }
 
   shove(item, dx, dy, shoved, pulled) {
@@ -153,6 +156,10 @@ export class World {
     this.items = [];     // everything, in the order it was made
     this.replaced = [];  // timers that replaced another one: they think first
     this.thinkers = [];  // the rest of the items that do something, in the order they think
+    this.plates = [];
+    this.gates = [];
+    this.keys = 0;       // that Kye carries
+    this.locked = false; // whether the level has keys or locks
     this.count = 0;
     this.dead = false;
     const { time = 0, survive = false, lives = 3, moves = 0, sight = 0 } = level.options || {};
@@ -178,13 +185,19 @@ export class World {
         if (!kind) continue;
         const border = x === 0 || x === WIDTH - 1 || y === 0 || y === HEIGHT - 1;
         if (border && !isWallCode(code)) kind = KINDS.wall5;
+        if (kind.plate || kind.gate) {
+          this.lay(kind, x, y);
+          continue;
+        }
         const item = this.add(kind, x, y);
         if (kind.kye) this.kye = item;
+        if (kind.key || kind.lock) this.locked = true;
       }
     }
     if (this.kye === null) {
       const three = this.at(3, 3);
       if (three !== null) this.destroy(three, false);
+      this.gates = this.gates.filter(g => g.alive);
       this.kye = this.add(KINDS.kye, 3, 3);
     }
     this.startX = this.kye.px;
@@ -193,6 +206,7 @@ export class World {
     this.hasDiamonds = this.diamonds > 0;
     for (const i of this.items) if (i.kind.guard && i.alive) this.startGuard(i);
     this.clear();
+    this.tickGates();
   }
 
   make(kind, x, y) {
@@ -215,6 +229,37 @@ export class World {
     item.thinker = this.count++;
     if (kind.works) this.thinkers.push(item);
     return item;
+  }
+
+  // Plates and gates belong to the floor: what is in the grid lies on them. A gate is in the grid itself while it is shut.
+  lay(kind, x, y) {
+    const item = new Item(kind, x, y, this.now);
+    item.x = x;
+    item.y = y;
+    if (kind.gate) this.put(x, y, item);
+    (kind.gate ? this.gates : this.plates).push(item);
+  }
+
+  // Whether something lies on a plate, or a gate is open.
+  active(item) {
+    const over = this.grid[item.px * HEIGHT + item.py];
+    return item.kind.gate ? over !== item : over !== null;
+  }
+
+  // After everything has moved: all gates are open while something lies on any plate. One with something in it stays open
+  // until that is gone.
+  tickGates() {
+    const { gates } = this;
+    if (gates.length === 0) return;
+    const open = this.plates.some(p => this.active(p));
+    let moved = false;
+    for (const g of gates) {
+      const there = this.grid[g.px * HEIGHT + g.py];
+      if (open ? there !== g : there !== null) continue;
+      this.put(g.px, g.py, open ? null : g);
+      moved = true;
+    }
+    if (moved) this.events.push(['gate']);
   }
 
   // Forget what was destroyed during the step.
@@ -288,7 +333,7 @@ export class World {
     const kye = this.kye;
     if (!inside(pointer.x, pointer.y) || (kye.x === pointer.x && kye.y === pointer.y)) return;
     const spot = this.at(pointer.x, pointer.y);
-    if (spot === null || spot.kind.door || spot.kind.contact) {
+    if (spot === null || spot.kind.door || this.clears(spot)) {
       if (this.follow) this.ghost = { x: pointer.x, y: pointer.y };
       else this.events.push(['ghost', pointer.x, pointer.y]);
     }
@@ -364,8 +409,10 @@ export class World {
       this.kill();
       return false;
     }
-    if (kind.contact) {
-      this.events.push(['pop']);
+    if (this.clears(item)) {
+      if (kind.key) this.keys++;
+      if (kind.lock) this.keys--;
+      this.events.push([kind.key ? 'key' : kind.lock ? 'unlock' : 'pop']);
       this.destroy(item, false);
       return true;
     }
@@ -738,5 +785,6 @@ export class World {
       } else this.fail('Time ran out!');
     } else if (this.maxMoves && this.running && !this.survive && this.moves >= this.maxMoves) this.fail('No moves left!');
     this.clear();
+    this.tickGates();
   }
 }

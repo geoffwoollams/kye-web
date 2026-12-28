@@ -26,6 +26,7 @@
  "That account already belongs to another player here.": "هذا الحساب مرتبط بلاعب آخر هنا.",
  "Sign-in did not work. Please try again.": "لم ينجح تسجيل الدخول. يُرجى إعادة المحاولة.",
  "Sign in to save your progress": "تسجيل الدخول لحفظ تقدمك",
+ "What is saved?": "ما الذي يُحفظ في الحساب؟",
  "Level {name}": "المستوى {name}",
  "This level has no diamonds. It can be played, but not completed.": "لا توجد ماسات في هذا المستوى. يمكن لعبه، لكن لا يمكن إكماله.",
  "In this level: {rules}.": "في هذا المستوى: {rules}.",

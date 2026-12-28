@@ -346,6 +346,10 @@ const input = app => (app.input.pads ? ', controller' : '') + (matchMedia('(poin
 
 // ---- Account ------------------------------------------------------------------------------------------------------
 
+// Each with its logo. first: the focus begins there.
+export const signInButtons = (account, first) => account.providers.map((p, n) =>
+  h('button', { type: 'button', class: 'brand ' + p, onclick: () => account.signIn(p), 'data-first': first && n === 0 }, h('i', { 'aria-hidden': 'true' }), h('span', {}, t('Sign in with {name}', { name: NAMES[p] }))));
+
 export function showAccount(app) {
   const { account, store } = app, body = h('div', { class: 'inner' });
   const tried = async (work, good) => {
@@ -359,7 +363,7 @@ export function showAccount(app) {
     const parts = [];
     if (!user) {
       parts.push(h('p', {}, t('Sign in to keep your progress in an account and continue on another device. What you have finished here is added to it.')),
-        h('div', { class: 'stack' }, providers.map((p, n) => button(t('Sign in with {name}', { name: NAMES[p] }), ['blue', 'yellow', 'purple'][n], () => account.signIn(p), { 'data-first': n === 0 }))),
+        h('div', { class: 'stack' }, signInButtons(account, true)),
         h('p', { class: 'soft' }, t('The account keeps the name, the ID number and the email address you have there, your best times, the levels you skipped and the level you played last. The email address is only used to fill in how to reach you in a bug report.')));
     } else {
       parts.push(h('p', {}, t('Signed in as {name}.', { name: account.called })), h('p', {}, t('{n} of {all} levels finished', { n: store.finished, all: store.keys.length })),

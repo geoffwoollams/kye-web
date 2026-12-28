@@ -26,6 +26,7 @@
   "That account already belongs to another player here.": "该账户已属于这个游戏中的另一位玩家。",
   "Sign-in did not work. Please try again.": "登录失败。请重试。",
   "Sign in to save your progress": "登录以保存进度",
+  "What is saved?": "账户会保存哪些信息？",
   "Level {name}": "关卡 {name}",
   "This level has no diamonds. It can be played, but not completed.": "本关没有钻石。可以玩，但无法过关。",
   "In this level: {rules}.": "本关规则：{rules}。",

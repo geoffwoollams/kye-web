@@ -13,7 +13,7 @@ import { fromLink, clean } from './share.js';
 import { ALTERED, fingerprint } from './boards.js';
 import * as replays from './replay.js';
 import { showResult } from './result.js';
-import { showLevels, showSettings, showHelp, showAccount } from './screens.js';
+import { showLevels, showSettings, showHelp, showAccount, signInButtons } from './screens.js';
 import { Editor } from './editor.js';
 import * as i18n from './i18n.js';
 import { t, tn } from './i18n.js';
@@ -191,7 +191,11 @@ function showLanguage() { $('language-menu').value = i18n.current(); }
 function accountLabel() {
   const { account } = app, b = $('account-button');
   b.hidden = !account.reached || !(account.user || account.providers.length);
-  b.textContent = account.user ? account.called : t('Sign in to save your progress');
+  b.textContent = account.user ? account.called : t('What is saved?');
+  b.className = account.user ? 'plain' : 'about';
+  $('sign-in').hidden = b.hidden || !!account.user;
+  $('menu').classList.toggle('asks', !$('sign-in').hidden);
+  if (!$('sign-in').hidden) fill($('sign-in').lastElementChild, ...signInButtons(account));
 }
 
 function accountChanged() {

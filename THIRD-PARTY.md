@@ -6,6 +6,8 @@
 
 **Pictures** (`src/assets/sprites.png`, and Kye in the icons): drawn by Colin Garbutt for Kye. With thanks to him. They are not covered by the licence of this program. The golden key, the lock, the pressure plate and the gate in `sprites.png` are not his, and belong to the program.
 
+**The logos of Google and Discord** (`src/assets/google.svg`, `src/assets/discord.svg`): trademarks of Google LLC and Discord Inc., shown on the buttons to sign in with an account there. They are not covered by the licence of this program.
+
 **Quicksand** (`src/assets/quicksand.woff2`): the font of the menus, as packaged by Google Fonts and Fontsource, under the licence below.
 
 Copyright 2019 The Quicksand Project Authors (https://github.com/andrew-paglinawan/QuicksandFamily.git), with Reserved Font Name "Quicksand"

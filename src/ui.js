@@ -84,7 +84,7 @@ export function remake() {
 
 // Makes the letters smaller where a word is wider than its button or heading.
 export function fit(root) {
-  for (const e of root.querySelectorAll('.tiles button, .stack .b, .tools .b, .rules .field, .box h3, section:not(#editor) > .top h2, section:not(#editor) > .top > span, .center > h2, .result h2')) {
+  for (const e of root.querySelectorAll('.tiles button, .stack .b, .brand, .tools .b, .rules .field, .box h3, section:not(#editor) > .top h2, section:not(#editor) > .top > span, .center > h2, .result h2')) {
     e.style.fontSize = e.style.overflowWrap = '';
     if (!e.clientWidth) continue;
     let size = parseFloat(getComputedStyle(e).fontSize);

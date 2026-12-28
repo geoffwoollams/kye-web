@@ -107,6 +107,14 @@ button:disabled { opacity: .45; cursor: default; }
 .green { background: #98fb98; color: #0b5f3e; } .orange { background: #ffb961; color: #8a3a00; } .yellow { background: #ffeb04; color: #7a3d00; }
 .blue { background: #87ceeb; color: #0d4a94; } .pink { background: #ffc0cb; color: #7d2f41; } .purple { background: #dda0dd; color: #6a006a; } .grey { background: #ddd; color: #222; }
 .plain { max-width: 92vw; margin-top: 18px; min-height: 44px; padding: 8px 18px; border-radius: 22px; background: rgba(255, 255, 255, .8); box-shadow: 0 0 0 2px #bbb; }
+.brand { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 6px 20px; border-radius: 14px; font-size: 17px; background: #fff; color: #1f1f1f; box-shadow: 0 0 0 2px #bbb; }
+.brand.discord { background: #5865f2; color: #fff; box-shadow: none; }
+.brand i { flex: none; width: 22px; height: 22px; margin-inline-end: 10px; background: center / contain no-repeat; } .microsoft i { display: none; }
+.google i { background-image: url("assets/google.svg"); } .discord i { background-image: url("assets/discord.svg"); }
+#sign-in { flex: none; max-width: 92vw; margin-top: 18px; text-align: center; }
+#sign-in p { display: table; margin: 0 auto 10px; padding: 3px 14px; border-radius: 14px; background: rgba(255, 255, 255, .85); }
+#sign-in div { display: flex; flex-wrap: wrap; justify-content: center; margin: -5px; } #sign-in .brand { flex: 1 0 auto; margin: 5px; }
+.about { flex: none; min-height: 44px; padding: 8px 14px; background: none; font-size: 14px; color: #444; text-decoration: underline; }
 .top { flex: none; display: flex; align-items: center; width: 100%; max-width: 752px; padding: 10px 16px; }
 .top h2 { flex: 1 0 auto; max-width: 70%; margin: 0 12px; font-size: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .top > span { min-width: 0; text-align: end; }
@@ -245,6 +253,7 @@ a.b { display: inline-flex; align-items: center; justify-content: center; text-d
   :root:not(:lang(en)) .rules { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; }
   .tiles { grid-gap: 10px; }
   .tiles button { height: 104px; font-size: 16px; border-radius: 16px; }
+  #sign-in div { width: 290px; max-width: 86vw; margin: -5px auto; } #sign-in .brand { flex: 1 1 100%; }
   #diamonds, #keys { margin: 0 6px; } #keys { margin-inline-start: 0; } #diamonds canvas, #keys canvas { width: 26px; height: 26px; margin-inline-end: 4px; }
   #time, #moves { margin-inline-start: 6px; padding: 2px 8px; font-size: 16px; }
   #editor .top h2 { margin: 0 8px; font-size: 17px; }
@@ -278,10 +287,13 @@ a.b { display: inline-flex; align-items: center; justify-content: center; text-d
   .tight #moves { padding: 2px; }
   .tight #back, .tight #autoplay { width: 27px; margin-inline-start: 3px; }
 }
+@media (max-width: 480px) and (max-height: 700px) { .asks .kye { max-height: 96px; margin-bottom: 16px; } }
 @media (max-width: 480px) and (max-height: 620px) {
+  .asks .kye { max-height: 76px; margin-bottom: 12px; }
   .texts { display: grid; grid-template-columns: 1fr 1fr; grid-gap: 0 10px; } .texts .field:last-child { grid-column: span 2; margin-top: 0; }
   #level-menu .box { padding: 12px 16px; }
   .kye { max-height: 24vh; }
+  .tiles button { height: 88px; } #sign-in { margin-top: 12px; } #sign-in p { margin-bottom: 6px; font-size: 15px; } #sign-in .brand { min-height: 44px; margin: 4px 5px; }
   #level-menu h3 { margin-bottom: 4px; }
   #level-menu .b { padding: 8px 9px; font-size: 14px; }
 }
@@ -290,6 +302,8 @@ a.b { display: inline-flex; align-items: center; justify-content: center; text-d
   .kye { min-height: 40px; margin-bottom: 10px; max-height: 22vh; }
   .tiles { grid-template-columns: repeat(6, minmax(76px, 110px)); grid-gap: 8px; }
   .tiles button { height: 92px; font-size: 14px; }
+  #sign-in { margin-top: 10px; } #sign-in p { margin-bottom: 6px; font-size: 14px; } #sign-in div { width: auto; } #sign-in .brand { flex: 0 1 auto; min-height: 44px; font-size: 15px; }
+  .about { min-height: 32px; padding: 4px 12px; }
   #time, #moves { font-size: 17px; } #speed, #autoplay, #back { height: 34px; }
   .result .box { padding: 10px 18px 12px; width: 520px; }
   .result .scene { height: 48px; margin-bottom: 2px; }

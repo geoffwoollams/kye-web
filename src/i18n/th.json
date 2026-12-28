@@ -26,6 +26,7 @@
   "That account already belongs to another player here.": "บัญชีนั้นเป็นของผู้เล่นคนอื่นในเกมนี้อยู่แล้ว",
   "Sign-in did not work. Please try again.": "เข้าสู่ระบบไม่สำเร็จ โปรดลองอีกครั้ง",
   "Sign in to save your progress": "เข้าสู่ระบบเพื่อบันทึกความคืบหน้า",
+  "What is saved?": "บัญชีเก็บข้อมูลอะไรบ้าง",
   "Level {name}": "ด่าน {name}",
   "This level has no diamonds. It can be played, but not completed.": "ด่านนี้ไม่มีเพชร เล่นได้ แต่ผ่านด่านไม่ได้",
   "In this level: {rules}.": "ในด่านนี้: {rules}",

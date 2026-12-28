@@ -26,6 +26,7 @@
   "That account already belongs to another player here.": "O hesap burada zaten başka bir oyuncuya ait.",
   "Sign-in did not work. Please try again.": "Oturum açılamadı. Lütfen yeniden dene.",
   "Sign in to save your progress": "Oturum açıp ilerlemeyi kaydet",
+  "What is saved?": "Hesapta ne saklanır?",
   "Level {name}": "Bölüm: {name}",
   "This level has no diamonds. It can be played, but not completed.": "Bu bölümde hiç elmas yok. Oynanabilir ama tamamlanamaz.",
   "In this level: {rules}.": "Bu bölümde: {rules}.",

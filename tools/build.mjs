@@ -22,7 +22,7 @@ const asset = (name, content) => {
 };
 
 const pictures = {};
-for (const f of ['sprites.png', 'kye.svg', 'tiles.svg', 'quicksand.woff2']) pictures[f] = asset(f, read('src/assets/' + f));
+for (const f of ['sprites.png', 'kye.svg', 'tiles.svg', 'google.svg', 'discord.svg', 'quicksand.woff2']) pictures[f] = asset(f, read('src/assets/' + f));
 const languages = {};
 for (const { code } of LANGUAGES) if (fs.existsSync(`src/i18n/${code}.json`)) languages[code] = asset(code + '.json', JSON.stringify(JSON.parse(read(`src/i18n/${code}.json`))));
 const files = { languages, sprites: pictures['sprites.png'], levels: asset('levels.txt', read('src/data/levels.txt')) };

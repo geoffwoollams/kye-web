@@ -26,6 +26,7 @@
   "That account already belongs to another player here.": "そのアカウントは、すでにこのゲームの他のプレイヤーが使っています。",
   "Sign-in did not work. Please try again.": "ログインできませんでした。もう一度お試しください。",
   "Sign in to save your progress": "ログインして進行状況を保存",
+  "What is saved?": "アカウントに保存される情報",
   "Level {name}": "ステージ {name}",
   "This level has no diamonds. It can be played, but not completed.": "このステージにはダイヤがありません。プレイはできますが、クリアはできません。",
   "In this level: {rules}.": "このステージのルール：{rules}。",

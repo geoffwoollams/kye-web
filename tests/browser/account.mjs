@@ -56,6 +56,18 @@ async function all(kind) {
   await Promise.all([a.open(), b.open()]);
   const keys = await a.page.evaluate(() => kye.keys);
 
+  // The main menu has the buttons to sign in, and the way to what an account keeps.
+  assert.deepEqual(await a.page.locator('#sign-in .brand').allTextContents(), ['google', 'microsoft', 'discord'].map(p => 'Sign in with ' + p[0].toUpperCase() + p.slice(1)));
+  await a.page.click('#account-button');
+  await a.page.waitForSelector('#account .stack .brand');
+  await a.page.keyboard.press('Escape');
+  const asked = b.page.waitForRequest(r => r.url().includes('api/login.php'));
+  await b.page.route('**/api/login.php*', r => r.abort());
+  await b.page.click('#sign-in .discord');
+  assert.match((await asked).url(), /login\.php\?provider=discord$/);
+  await b.page.unroute('**/api/login.php*');
+  await b.open();
+
   // Two guests, then the same account: nothing is lost and the better time wins.
   await a.finish(keys[0], 5000);
   await a.finish(keys[1], 9000);
@@ -64,6 +76,7 @@ async function all(kind) {
   await a.signIn('google', tag);
   assert((await a.user()).providers.includes('google'));
   assert.match(await a.page.textContent('#note'), /Signed in/);
+  assert.deepEqual([await a.page.locator('#sign-in').isHidden(), await a.page.getAttribute('#account-button', 'class')], [true, 'plain']);
   await b.signIn('google', tag);
   assert(a.told.includes('user_registered,Google,true') && !a.told.some(e => e.startsWith('user_signedin')), a.told.join(' '));
   assert(b.told.includes('user_signedin,Google,true') && !b.told.some(e => e.startsWith('user_registered')), b.told.join(' '));
@@ -196,7 +209,7 @@ async function all(kind) {
   const d = await device(browser, name + ' D');
   await d.open();
   await d.page.click('#account-button');
-  await d.page.click('text=Sign in with Discord');
+  await d.page.click('#account .discord');
   await d.page.waitForFunction(() => window.kye && kye.account && kye.account.user);
   await d.ready();
   await browser.close();

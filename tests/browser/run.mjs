@@ -490,6 +490,50 @@ jobs.push(['move limit and darkness', 'chromium', {}, async ({ open }) => {
   assert.equal(await shade(20, 15), 255);
 }]);
 
+for (const engine of ['chromium', 'firefox', 'webkit']) for (const hasTouch of [false, true]) jobs.push(['replays: a ' + (hasTouch ? 'tap' : 'click') + ' stops one and lets it go on', engine, { hasTouch }, async ({ open }) => {
+  const page = await open(), at = () => page.evaluate(() => kye.world().elapsed), still = () => page.locator('#still').isVisible();
+  const b = await page.locator('#board').boundingBox(), x = b.x + b.width / 3, y = b.y + b.height / 3;
+  const tap = () => (hasTouch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+  const goesOn = async () => { const n = await at(); await page.waitForFunction(n => kye.world().elapsed > n + 5, n); };
+  // Kye does nothing in it, for a minute and more.
+  await play(page, board('K' + ' '.repeat(27) + '*'));
+  assert.equal(await page.evaluate(() => document.getElementById('stage').classList.contains('replay')), false);
+  await tap();
+  assert.equal(await still(), false, 'only a replay');
+  await page.evaluate(() => {
+    const bytes = [], number = v => { while (v > 127) { bytes.push(v % 128 + 128); v = Math.floor(v / 128); } bytes.push(v); };
+    bytes.push(4); number(5000);
+    kye.watch({ level: kye.world().level, seed: 1, steps: 5000, won: false, cheated: false, auto: false, key: '', at: 1, version: '2026.12.28', input: bytes });
+  });
+  await goesOn();
+  await tap();
+  await page.waitForFunction(() => !document.getElementById('still').hidden);
+  const n = await at();
+  await page.waitForTimeout(400);
+  assert.equal(await at(), n);
+  await tap();
+  await goesOn();
+  assert.equal(await still(), false);
+  // The menu opens over one that stands still, and it goes on from there.
+  await tap();
+  assert.equal(await still(), true);
+  await page.keyboard.press('Escape');
+  await until(page, 'pause');
+  await page.click('#pause >> text="Resume"');
+  await goesOn();
+  assert.equal(await still(), false);
+  // Another start plays at once.
+  await tap();
+  await page.keyboard.press('Escape');
+  await page.click('#pause >> text="Watch from the start"');
+  await goesOn();
+  assert.equal(await still(), false);
+  // A finger that slides is no tap.
+  if (!hasTouch) {
+    await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 60, y); await page.mouse.up();
+    assert.equal(await still(), false);
+  }
+}]);
 for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['replays: save, watch, pass on', engine, { acceptDownloads: true, serviceWorkers: 'block' }, async ({ open, context }) => {
   const sent = [];
   await context.route('**/api/session.php', r => r.fulfill({ json: { user: null, providers: [], csrf: null, events: '', replays: true } }));

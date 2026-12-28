@@ -31,7 +31,7 @@ let view = null, world = null, running = false, settle = 0, asked = 0;
 // replay: nobody plays, it is only watched.
 let game = { key: null, level: null, from: '' }, played = false;
 let begun = false; // whether a built-in level was started and is neither finished nor lost
-let recorder = null, player = null, speed = 1;
+let recorder = null, player = null, speed = 1, halted = false; // halted: a replay that a tap has stopped
 const auto = new Autoplay();
 
 // ---- Loading -------------------------------------------------------------------------------------------------------
@@ -214,7 +214,9 @@ function start(next) {
   recorder = game.replay ? null : new replays.Recorder(seed);
   player = game.replay ? new replays.Player(game.replay) : null;
   $('speed').hidden = !player;
+  $('stage').classList.toggle('replay', !!player);
   setSpeed(1);
+  setStill(false);
   cheat();
   view.start();
   input.release();
@@ -321,6 +323,15 @@ function watch(replay) {
 function setSpeed(n) {
   speed = n;
   $('speed').textContent = n + '×';
+}
+
+// A tap on the board stops a replay, and the next one lets it go on.
+function setStill(on) {
+  halted = on;
+  $('still').hidden = !on;
+  if (on) settle = 0.6;
+  clock.reset();
+  wake();
 }
 
 function replayOver() {
@@ -444,7 +455,7 @@ function resume() {
   running = true;
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
   input.release();
-  clock.reset();
+  setStill(false);
   auto.forget(true); // the settings may have changed what can happen
   autoLabel();
   sound.wake();
@@ -594,7 +605,7 @@ function wake() { if (!asked && world) asked = requestAnimationFrame(frame); }
 function frame(now) {
   asked = 0;
   const { dt, steps } = clock.frame(now);
-  if (running) {
+  if (running && !halted) {
     input.poll(now);
     for (let n = 0; n < steps * speed && running; n++) {
       let { held, pressed, pointer } = input.take(), now;
@@ -629,9 +640,9 @@ function frame(now) {
     }
     bar(false);
   }
-  const moving = running || settle > 0;
-  if (!running) settle -= dt;
-  if (running) view.motion.play(clock.owed / STEP * speed);
+  const plays = running && !halted, moving = plays || settle > 0;
+  if (!plays) settle -= dt;
+  if (plays) view.motion.play(clock.owed / STEP * speed);
   else if (moving) view.motion.settle(dt / STEP);
   view.draw(world, moving ? dt * speed : 0);
   if (moving) wake();
@@ -676,9 +687,17 @@ function wire() {
   let timer = 0;
   input.onPads = () => {
     clearInterval(timer);
-    if (input.pads) timer = setInterval(() => { if (!running && !document.hidden) input.poll(performance.now()); }, 33);
+    if (input.pads) timer = setInterval(() => { if ((!running || halted) && !document.hidden) input.poll(performance.now()); }, 33);
   };
   $('speed').addEventListener('click', () => { setSpeed(speed === 4 ? 1 : speed * 2); $('speed').blur(); });
+  let tap = null;
+  $('stage').addEventListener('pointerdown', e => { if (player && running && e.isPrimary && e.button === 0) tap = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
+  addEventListener('pointerup', e => {
+    if (!tap || tap.id !== e.pointerId) return;
+    if (player && running && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 14) setStill(!halted);
+    tap = null;
+  });
+  addEventListener('pointercancel', () => { tap = null; });
   $('autoplay').addEventListener('click', () => { autoSwitch(); $('autoplay').blur(); });
   $('menu-button').addEventListener('click', () => (running ? pause() : 0));
   addEventListener('pointerdown', () => { sound.wake(); }, true);

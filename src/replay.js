@@ -1,10 +1,10 @@
-import { STEPS_PER_SECOND } from './engine/world.js';
+import { STEPS_PER_SECOND, World } from './engine/world.js';
 import { encode, decode } from './progress.js';
 import { toLink, fromLink, toBytes, fromBytes } from './share.js';
 
 // A replay is the level, the seed of the random numbers and what was pressed in each step. The same rules make the same
 // game of it again. As text it is KYR_…_KYR around base64url of:
-//   1, flags (1: won, 2: cheats, 4: Autoplay, always with 2), the seed (4 bytes), steps, when it was played (Unix
+//   1, flags (1: won, 2: cheats, 4: Autoplay, 8: went back, both always with 2), the seed (4 bytes), steps, when it was played (Unix
 //   seconds), then the version of the game, the key of a built-in level or nothing, and the level as in a link, each after
 //   its length, then the input.
 // The input is a list of: a byte with x + 1 + 3 * (y + 1), 16 new press, 32 pointer, 64 god mode, 128 unlimited lives;
@@ -32,6 +32,7 @@ export class Recorder {
     this.look = this.where = -1;
     this.run = 0;
     this.auto = false; // whether Autoplay had a part in it
+    this.back = false; // whether some of the game was taken back
   }
 
   // Called before each step with what the world is given.
@@ -56,11 +57,29 @@ export class Recorder {
     this.run = 0;
   }
 
+  // Takes the last steps back: gives the world as it was then, and goes on from there. Nothing if the game was too long to keep.
+  goBack(steps, world) {
+    this.flush();
+    if (this.bytes.length >= LONGEST) return null;
+    const player = new Player({ input: this.bytes }), upTo = Math.max(0, world.elapsed - steps), before = new World(world.level, seeded(this.seed));
+    this.bytes = [];
+    this.look = this.where = -1;
+    while (before.elapsed < upTo) {
+      const now = player.next();
+      before.god = now.god;
+      before.endless = now.endless;
+      this.add(now, before);
+      before.step(now);
+    }
+    this.back = before.cheated = true;
+    return before;
+  }
+
   // The replay, or nothing if the game was too long to keep.
   done(world, key) {
     this.flush();
     if (this.bytes.length >= LONGEST) return null;
-    return { seed: this.seed, won: world.state === 'complete', cheated: world.cheated || this.auto, auto: this.auto, steps: world.elapsed, at: Math.floor(Date.now() / 1000), version: VERSION, key: key || '', level: world.level, input: this.bytes };
+    return { seed: this.seed, won: world.state === 'complete', cheated: world.cheated || this.auto || this.back, auto: this.auto, back: this.back, steps: world.elapsed, at: Math.floor(Date.now() / 1000), version: VERSION, key: key || '', level: world.level, input: this.bytes };
   }
 }
 
@@ -107,7 +126,7 @@ export function cheats(replay) {
 }
 
 export function toCode(r) {
-  const bytes = [1, (r.won ? 1 : 0) | (r.cheated || r.auto ? 2 : 0) | (r.auto ? 4 : 0), r.seed >>> 24, r.seed >>> 16 & 255, r.seed >>> 8 & 255, r.seed & 255];
+  const bytes = [1, (r.won ? 1 : 0) | (r.cheated || r.auto || r.back ? 2 : 0) | (r.auto ? 4 : 0) | (r.back ? 8 : 0), r.seed >>> 24, r.seed >>> 16 & 255, r.seed >>> 8 & 255, r.seed & 255];
   number(bytes, r.steps);
   number(bytes, r.at);
   for (const part of [toBytes(r.version), toBytes(r.key), decode(toLink(r.level))]) { number(bytes, part.length); bytes.push(...part); }
@@ -123,7 +142,7 @@ export function fromCode(code) {
   const part = () => { const n = count(), p = bytes.slice(at, at + n); at += n; return p; };
   const steps = count(), when = count(), version = fromBytes(part()).slice(0, 20), key = fromBytes(part()).slice(0, 64), level = fromLink(encode(part()));
   if (!level || !(steps > 0) || at >= bytes.length) return null;
-  return { seed: (bytes[2] << 24 | bytes[3] << 16 | bytes[4] << 8 | bytes[5]) >>> 0, won: !!(bytes[1] & 1), cheated: !!(bytes[1] & 6), auto: !!(bytes[1] & 4), steps, at: when, version, key, level, input: bytes.slice(at) };
+  return { seed: (bytes[2] << 24 | bytes[3] << 16 | bytes[4] << 8 | bytes[5]) >>> 0, won: !!(bytes[1] & 1), cheated: !!(bytes[1] & 14), auto: !!(bytes[1] & 4), back: !!(bytes[1] & 8), steps, at: when, version, key, level, input: bytes.slice(at) };
 }
 
 // Files hold it like this: KYR_…_KYR.

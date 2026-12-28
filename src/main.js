@@ -246,7 +246,7 @@ function cheat() {
 // Only the built-in levels are counted. Names as Kye for Unity sends them.
 function tell(event, level, more) {
   if (!game.key) return;
-  const byAuto = !!recorder && recorder.auto, on = [...app.store.cheats, ...(byAuto ? ['autoplay'] : [])];
+  const byAuto = !!recorder && recorder.auto, on = [...app.store.cheats, ...(byAuto ? ['autoplay'] : []), ...(recorder && recorder.back ? ['back'] : [])];
   // One that was on earlier in this level and is off by now.
   if (world.cheated && !on.some(c => c !== 'unlock')) on.push('earlier');
   app.account.report(event, { level, ...more, ...(on.length && { cheats: true, which: on.join(', ') }), ...(byAuto && { autoplay: true }) });
@@ -300,7 +300,7 @@ function play(level, from) {
 function replayText(r) {
   const time = ui.time(replays.milliseconds(r.steps));
   if (r.cheated) {
-    const { god, endless } = replays.cheats(r), names = [god && t('God mode'), endless && t('Unlimited lives'), r.auto && t('Autoplay')].filter(Boolean);
+    const { god, endless } = replays.cheats(r), names = [god && t('God mode'), endless && t('Unlimited lives'), r.auto && t('Autoplay'), r.back && t('Go back 10 seconds')].filter(Boolean);
     return (r.won ? t('Replay: completed in {time}, with cheats', { time }) : t('Replay: lost after {time}, with cheats', { time })) + (names.length ? ` (${i18n.list(names)})` : '');
   }
   return r.won ? t('Replay: completed in {time}', { time }) : t('Replay: lost after {time}', { time });
@@ -462,12 +462,33 @@ function resume() {
   wake();
 }
 
+// ---- Going back ----------------------------------------------------------------------------------------------------
+
+// One of the cheats: a level that was taken back is not kept. Its replay shows the game without what was taken back.
+const BACK = 10; // seconds
+const backAllowed = () => app.store.goBack && !player && world.elapsed > 0;
+
+function backLabel() { $('back').hidden = !(app.store.goBack && !player); }
+
+function goBack() {
+  const before = backAllowed() && recorder.goBack(BACK * STEPS_PER_SECOND, world);
+  if (!before) return;
+  auto.stop();
+  world = before;
+  cheat();
+  view.start();
+  begun = !!game.key;
+  resume();
+  bar(true);
+}
+
 // ---- Autoplay -----------------------------------------------------------------------------------------------------
 
 // One of the cheats: a level it has played in is not kept, whoever finishes it.
 const autoAllowed = () => app.store.autoplay && !player;
 
 function autoLabel() {
+  backLabel();
   if (auto.on && !autoAllowed()) auto.stop();
   const b = $('autoplay'), on = auto.on;
   b.hidden = !autoAllowed();
@@ -583,6 +604,7 @@ function ended() {
     h('div', { class: 'pair' },
       button(won ? t('Play again') : t('Try again'), won ? 'orange' : 'green', restart, { 'data-first': !open && !editor }),
       editor ? menu : button(t('Levels'), 'blue', () => showLevels(app))),
+    !won && backAllowed() && button(t('Go back 10 seconds'), 'purple', goBack),
     !won && skipButton(),
     editor || !save ? save || !editor && menu : h('div', { class: 'pair' }, save, menu)));
   // Only its buttons leave it: a key meant for the game must not skip it.
@@ -698,6 +720,7 @@ function wire() {
     tap = null;
   });
   addEventListener('pointercancel', () => { tap = null; });
+  $('back').addEventListener('click', () => { if (running) goBack(); $('back').blur(); });
   $('autoplay').addEventListener('click', () => { autoSwitch(); $('autoplay').blur(); });
   $('menu-button').addEventListener('click', () => (running ? pause() : 0));
   addEventListener('pointerdown', () => { sound.wake(); }, true);

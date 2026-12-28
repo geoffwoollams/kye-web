@@ -19,7 +19,8 @@ const text = fs.readFileSync(path.join(import.meta.dirname, '../../src/data/leve
 const levels = text.split('\n=').map(t => ({ key: t.slice(0, t.indexOf('\n')), level: parseLevel(t.slice(t.indexOf('\n') + 1)) }));
 const keys = levels.map(l => l.key);
 let done = 0;
-const test = (name, run) => { run(); done++; console.log('ok', name); };
+const only = process.argv[2] || ''; // a part of the names to run
+const test = (name, run) => { if (!name.includes(only)) return; run(); done++; console.log('ok', name); };
 
 test('the same number of steps in a minute on every screen', () => {
   for (const rate of [24, 30, 48, 50, 59.94, 60, 60.3, 72, 75, 90, 100, 120, 144, 165, 240, 360]) {
@@ -277,6 +278,39 @@ test('Autoplay keeps to the options of a level, and gives up where there is no w
   assert.equal(autoplay({ name: '', hint: '', message: '', rows: bare }, 1).w.state, 'complete');
   const shut = run(null, 'K5*', '55');
   assert.deepEqual([shut.won, shut.w.state], [false, 'playing']);
+});
+
+test('going back gives the game as it was, and its replay is the game without the rest', () => {
+  const state = w => JSON.stringify([w.elapsed, w.state, w.kye.x, w.kye.y, w.diamonds, w.lives, w.random.state, w.grid.map(i => i && [i.char, i.x, i.y])]);
+  let backs = 0;
+  for (let n = 0; n < 60; n++) {
+    const { key, level } = levels[n * 7 % levels.length], seed = n + 1, dice = replays.seeded(n + 100), rec = new replays.Recorder(seed), k = new Keys(), was = [];
+    let w = new World(level, replays.seeded(seed)), held = 0, last = 0, pointer = { x: 0, y: 0 };
+    for (let s = 0; s < 3000; s++) {
+      if (s % 12 === 0) { last = held; held = dice.int(0, 3) ? 1 << dice.int(0, 4) : 0; }
+      pointer = { x: dice.int(0, 30), y: dice.int(0, 20), click: dice.int(0, 90) === 0, toggle: dice.int(0, 200) === 0 };
+      w.god = s % 700 > 500;
+      k.frame(held, held & ~last);
+      last = held;
+      const now = { x: k.x, y: k.y, down: k.down, pointer };
+      was[w.elapsed] = state(w);
+      rec.add(now, w);
+      w.step(now);
+      if (w.state !== 'playing' || s % 800 === 799) {
+        const at = Math.max(0, w.elapsed - 600);
+        w = rec.goBack(600, w);
+        assert.equal(w.elapsed, at);
+        assert.equal(state(w), was[at], key);
+        backs++;
+      }
+    }
+    const r = rec.done(w, key), back = replays.fromCode(replays.toCode(r)), again = new World(back.level, replays.seeded(back.seed)), p = new replays.Player(back);
+    assert.deepEqual([back.back, back.cheated, back.auto], [true, true, false]);
+    assert.equal(Buffer.from(replays.toCode(r), 'base64url')[1] & 14, 10);
+    for (let now = p.next(); now; now = p.next()) { again.god = now.god; again.endless = now.endless; again.step(now); }
+    assert.equal(state(again), state(w), key);
+  }
+  assert(backs > 100);
 });
 
 test('hostile replays become harmless', () => {

@@ -194,13 +194,14 @@ function settingsScreen(app, waits, extra) {
     // Autoplay can be seen without the main switch, and needs it.
     for (const one of name === 'autoplay' && e.target.checked && !s.cheats ? ['cheats', name] : [name]) {
       set(one, e.target.checked || undefined);
-      if (one === 'cheats' && !s.autoplay && !CHEATS.some(c => s[c])) continue; // the main switch alone changes nothing
-      app.account.report(e.target.checked ? 'cheats_enabled' : 'cheats_disabled', { reason: { cheats: 'main switch', unlock: 'unlock all levels', lives: 'unlimited lives', god: 'god mode', autoplay: 'autoplay' }[one] });
+      if (one === 'cheats' && !s.autoplay && !s.back && !CHEATS.some(c => s[c])) continue; // the main switch alone changes nothing
+      app.account.report(e.target.checked ? 'cheats_enabled' : 'cheats_disabled', { reason: { cheats: 'main switch', unlock: 'unlock all levels', lives: 'unlimited lives', god: 'god mode', back: 'go back', autoplay: 'autoplay' }[one] });
     }
     showCheats();
   } }));
   const cheats = h('div', { id: 'cheats', hidden: !s.cheats },
-    check('unlock', t('Unlock all levels'), ''), check('lives', t('Unlimited lives'), t('Times are not kept.')), check('god', t('God mode'), t('Nothing kills Kye. Times are not kept.')));
+    check('unlock', t('Unlock all levels'), ''), check('lives', t('Unlimited lives'), t('Times are not kept.')), check('god', t('God mode'), t('Nothing kills Kye. Times are not kept.')),
+    check('back', t('Go back 10 seconds'), t('Adds a button that takes the game back. A level in which it was used does not count as finished.')));
   const main = check('cheats', t('Enable cheats'), ''), autoplay = check('autoplay', t('Autoplay'), t('Adds a button that plays the level by itself. A level it has played in does not count as finished.'));
   const showCheats = () => {
     main.querySelector('input').checked = !!s.cheats;
@@ -341,7 +342,7 @@ let unsent = ''; // what was written and not sent yet
 // The details are for whoever reads the report, so they stay in English.
 export function showReport(app) {
   const world = app.world(), game = app.game(), { os, browser } = machine();
-  const cheats = [...app.store.cheats, ...(app.store.autoplay ? ['autoplay'] : [])].join(', ') || 'off';
+  const cheats = [...app.store.cheats, ...(app.store.goBack ? ['back'] : []), ...(app.store.autoplay ? ['autoplay'] : [])].join(', ') || 'off';
   const details = [`Version: ${VERSION}`, `Level: ${game.level.name}${game.key ? '' : ' (not built in)'}${game.level.options ? ' ' + JSON.stringify(game.level.options) : ''}`, `State: ${world.state}, ${world.lives} lives, ${world.diamonds} diamonds, Kye at ${world.kye.x}, ${world.kye.y}, step ${world.elapsed}`,
     `Cheats: ${cheats}`, `Browser: ${browser}, ${os}`, `Language: ${i18n.current()}`, `Window: ${innerWidth} x ${innerHeight}, ratio ${Math.round(devicePixelRatio * 100) / 100}${input(app)}`].join('\n');
   const text = h('textarea', { dir: 'auto', maxLength: 4000, rows: 6, value: unsent, oninput: () => { unsent = text.value; } });

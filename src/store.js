@@ -139,6 +139,7 @@ export class Store {
   }
 
   // Whether there is a button for Autoplay. That alone marks nothing: only what Autoplay has played does.
+  get goBack() { return !!(this.settings.cheats && this.settings.back); }
   get autoplay() { return !!(this.settings.cheats && this.settings.autoplay); }
 
   // The first level, the ones that were finished or skipped, and the one after each of those.

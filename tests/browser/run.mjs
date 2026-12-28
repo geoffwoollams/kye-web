@@ -1079,6 +1079,68 @@ jobs.push(['cheats', 'chromium', {}, async ({ open }) => {
   assert.deepEqual(Object.keys(await best(page)), ['first']);
 }]);
 
+for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['cheats: go back 10 seconds', engine, { viewport: { width: 390, height: 700 } }, async ({ open }) => {
+  const page = await open(), world = () => page.evaluate(() => [kye.world().elapsed, kye.world().kye.x, kye.world().lives]);
+  const since = async n => page.waitForFunction(n => kye.world().elapsed >= n, n);
+  assert.equal(await page.locator('#back').isVisible(), false);
+  await page.click('[data-go=settings]');
+  await page.getByLabel('Enable cheats').check();
+  await page.getByRole('checkbox', { name: 'Go back 10 seconds' }).check();
+  await page.keyboard.press('Escape');
+  // From before the first 10 seconds it is the start.
+  await play(page, board('K', '', 'e' + ' '.repeat(26) + '*'));
+  assert(await page.locator('#back').isVisible());
+  assert.equal(await page.evaluate(() => kye.world().cheated), false, 'on its own it marks nothing');
+  const start = await world();
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(x => kye.world().kye.x !== x, start[1]);
+  await page.click('#back');
+  await since(3);
+  assert.deepEqual([(await world())[0] < 60, (await world())[1]], [true, start[1]]);
+  assert.equal(await page.evaluate(() => kye.world().cheated), true);
+  // Later it is 10 seconds, and what was before stays.
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(x => kye.world().kye.x !== x, start[1]);
+  await since(700);
+  const n = (await world())[0];
+  await page.click('#back');
+  const [after, x] = await world();
+  assert(after >= n - 600 && after < n - 400, `${n} ${after}`);
+  assert.equal(x, start[1] + 1);
+  // After losing.
+  await play(page, board('K       T', '', '*'));
+  await page.evaluate(() => { kye.world().lives = 1; });
+  await page.keyboard.down('ArrowRight');
+  await until(page, 'failed');
+  await page.keyboard.up('ArrowRight');
+  await page.click('#failed >> text="Go back 10 seconds"');
+  await until(page, 'game');
+  await since(3);
+  assert.deepEqual(await page.evaluate(() => [kye.world().state, kye.world().lives]), ['playing', 3]);
+  assert.equal((await world())[1], start[1], 'nothing is held any more');
+  // A level played like that is not kept, and the replay says why.
+  await page.evaluate(() => kye.playKey(kye.keys[0]));
+  await since(5);
+  await page.click('#back');
+  await since(5);
+  await page.keyboard.press('ArrowRight');
+  await until(page, 'complete');
+  assert.match(await page.textContent('#complete .time'), /not kept/);
+  assert.deepEqual(await best(page), {});
+  await page.click('#complete >> text="Save replay"');
+  await page.click('#complete >> text="Levels"');
+  await page.click('#levels >> text="Replays"');
+  await page.locator('#replays .level button').first().click();
+  assert.match(await page.textContent('#level-hint'), /^Replay: completed in .*, with cheats \(Go back 10 seconds\)$/);
+  assert.equal(await page.locator('#back').isVisible(), false, 'not in a replay');
+  await until(page, 'replay-over');
+  assert.doesNotMatch(await page.textContent('#replay-over'), /differently/);
+  // The button goes with the main switch.
+  await page.evaluate(() => { kye.store.change(() => { delete kye.store.settings.cheats; }); kye.applySettings(); });
+  await page.evaluate(() => kye.playKey(kye.keys[0]));
+  assert.equal(await page.locator('#back').isVisible(), false);
+}]);
+
 jobs.push(['Autoplay: the keys that show it, and the button', 'chromium', {}, async ({ open }) => {
   const page = await open(), row = page.getByRole('checkbox', { name: 'Autoplay' }), chosen = () => page.evaluate(() => [!!kye.store.settings.cheats, !!kye.store.settings.autoplay, kye.store.autoplay, kye.store.cheats.length]);
   await page.click('[data-go=settings]');

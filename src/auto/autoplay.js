@@ -1,3 +1,4 @@
+import { get, worker as startWorker } from '../files.js';
 import { pack } from './sim.js';
 import { newSeed } from '../replay.js';
 
@@ -45,7 +46,7 @@ export class Autoplay {
 
   ask(world, key) {
     try {
-      const worker = this.worker = new Worker(FILES.worker), game = pack(world);
+      const worker = this.worker = startWorker(FILES.worker), game = pack(world);
       worker.onmessage = ({ data }) => {
         if (worker !== this.worker) return;
         if (this.steps) {
@@ -61,7 +62,7 @@ export class Autoplay {
       worker.onerror = e => { e.preventDefault(); if (worker === this.worker) this.onBroken(); };
       const go = all => { if (worker === this.worker) worker.postMessage({ game, seed: newSeed(), goals: all[key] ? all[key].map(([kind, from, to]) => ({ kind, from, to })) : null }); };
       // They are only a help: it goes on without them.
-      known ||= fetch(FILES.goals).then(r => r.json()).catch(() => { known = null; return {}; });
+      known ||= get(FILES.goals).then(r => r.json()).catch(() => { known = null; return {}; });
       known.then(go);
     } catch (e) { this.onBroken(); }
   }

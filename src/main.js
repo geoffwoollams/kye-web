@@ -7,13 +7,14 @@ import { Input, calm, still } from './input.js';
 import * as sound from './sound.js';
 import { Store, readUnitySave, chosenLanguage, PER_SKIP } from './store.js';
 import { Account, NAMES, machine } from './account.js';
+import { site, get } from './files.js';
 import * as ui from './ui.js';
 import { h, button, fill } from './ui.js';
 import { fromLink, clean } from './share.js';
 import { ALTERED, fingerprint } from './boards.js';
 import * as replays from './replay.js';
 import { showResult } from './result.js';
-import { showLevels, showSettings, showHelp, showAccount, signInButtons } from './screens.js';
+import { showLevels, showSettings, showHelp, showAccount, signInButtons, notLoaded } from './screens.js';
 import { Editor } from './editor.js';
 import * as i18n from './i18n.js';
 import { t, tn } from './i18n.js';
@@ -62,8 +63,8 @@ async function begin() {
   if (next === null) app.account.report('launch', { platform: 'Web', ...machine(), reason: i18n.current() });
   if (next && app.store.unlocked(next)) playKey(next);
   openLink();
-  app.update = new Update(renew);
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (!site) app.update = new Update(renew);
+  if (!site && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   app.account.changed = accountChanged;
   await app.account.load();
   return signedIn();
@@ -100,7 +101,7 @@ app.setLanguage = async chosen => {
 async function prepare(words) {
   const [sheet, text] = await Promise.all([
     image(FILES.sprites),
-    fetch(FILES.levels).then(r => { if (!r.ok) throw new Error('levels'); return r.text(); }),
+    get(FILES.levels).then(r => { if (!r.ok) throw new Error('levels'); return r.text(); }),
   ]);
   for (const part of text.split('\n=')) {
     const end = part.indexOf('\n'), key = part.slice(0, end).replace(/^=/, '');
@@ -154,7 +155,7 @@ async function openLink() {
   const replay = m[1] === 'replay' && await replayOf(m[2]), level = m[1] === 'level' && fromLink(m[2]);
   app.account.report('link_opened', { reason: replay || level ? m[1] : m[1] + ', not readable' });
   if (m[1] === 'replay') {
-    return replay ? watch(replay) : ui.note(replays.isNumber(m[2]) ? t('The replay could not be loaded. It may have been deleted.') : t('This link does not hold a replay.'));
+    return replay ? watch(replay) : ui.note(replays.isNumber(m[2]) ? notLoaded() : t('This link does not hold a replay.'));
   }
   if (level) play(level, 'link');
   else ui.note(t('This link does not hold a level.'));

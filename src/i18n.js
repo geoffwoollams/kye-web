@@ -2,6 +2,7 @@
 // t('Edit {name}', { name }). What a language lacks is shown in English. i18n/texts.json lists every text with a note for
 // translators, i18n/<code>.json holds one language; tools/texts.mjs keeps the list, tests/unit/texts.mjs checks both.
 // Not in here: the levels' own texts, players' names, and what is sent to the server.
+import { get } from './files.js';
 
 const two = n => (n === 1 ? 0 : 1);
 const none = () => 0;
@@ -113,7 +114,7 @@ export async function load(code, files) {
   const mine = ++asked;
   let all = null;
   if (code !== 'en') {
-    const r = await fetch(files[code]);
+    const r = await get(files[code]);
     if (!r.ok) throw new Error('language');
     all = await r.json();
   }

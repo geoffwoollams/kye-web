@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import * as playwright from 'playwright';
 import { serve } from './serve.mjs';
+import { single } from './single.mjs';
 
 const root = path.join(import.meta.dirname, '../..');
 const version = fs.readFileSync(path.join(root, 'src/version.txt'), 'utf8').trim();
@@ -2122,6 +2123,8 @@ for (const [code, from, w, hh, touch] of [...sizes, ...others]) {
     assert.deepEqual([...new Set(faults)], []);
   }]);
 }
+
+for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['the game as a single file, from the disk', engine, {}, () => single(playwright[engine], root)]);
 
 // Four at a time.
 const queue = jobs.filter(j => (only[0] === '!' ? !j[0].includes(only.slice(1)) : j[0].includes(only)));

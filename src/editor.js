@@ -1,3 +1,4 @@
+import { home } from './files.js';
 import * as ui from './ui.js';
 import { h, button } from './ui.js';
 import { KINDS, isWallCode } from './engine/items.js';
@@ -400,7 +401,7 @@ export class Editor {
       about,
       h('div', { class: 'buttons' },
         button(t('Done'), 'green', close, { 'data-first': true }),
-        button(t('Copy a link'), 'purple', () => { this.shared('link'); ui.copy(location.origin + location.pathname + '#level=' + share.toLink(this.level), t('The link was copied.')); }),
+        button(t('Copy a link'), 'purple', () => { this.shared('link'); ui.copy(home() + '#level=' + share.toLink(this.level), t('The link was copied.')); }),
         button(t('Copy as K64'), 'purple', () => this.copy())))), { back: close, over: true });
   }
 }

@@ -1,3 +1,4 @@
+import { site, home, events } from './files.js';
 import * as ui from './ui.js';
 import { h, button, fill } from './ui.js';
 import { drawIcon, drawSmall } from './view/view.js';
@@ -82,7 +83,7 @@ export function showReplays(app, key) {
     const r = replays.fromCode(k.code), act = (text, look, what) => button(text, look, () => { ui.close(); what(); });
     if (!r) return replays.drop(k.code), draw();
     ui.open(h('section', { class: 'screen center', role: 'dialog', 'aria-label': t('Replay') }, h('div', { class: 'box' }, h('h3', { dir: 'auto' }, k.name || t('No name')), h('div', { class: 'stack' },
-      k.code.length < (app.account.replays ? 60000 : 30000) && act(t('Copy a link'), 'purple', () => ui.copy(app.account.saveReplay(k.code, r.level.name).then(id => location.origin + location.pathname + '#replay=' + (id || k.code)), t('The link was copied.'))),
+      k.code.length < (app.account.replays ? 60000 : 30000) && act(t('Copy a link'), 'purple', () => ui.copy(app.account.saveReplay(k.code, r.level.name).then(id => home() + '#replay=' + (id || k.code)), t('The link was copied.'))),
       act(t('Delete'), 'orange', async () => {
         const id = replays.numberOf(k.code);
         if (!await ui.ask(t('Delete the replay?'), [k.name, id && t('Its link will stop working.')].filter(Boolean).join('\n'), [[t('Keep'), 'green', false], [t('Delete'), 'orange', true]])) return;
@@ -120,6 +121,9 @@ export function pickFile(accept) {
 }
 
 // A .k64 or .kye file, K64 text or a replay from somewhere else. then: what happens with the level that was chosen. more: another button.
+// A replay that only the site has.
+export const notLoaded = () => (site ? t('This link only works at {address}.', { address: site }) : t('The replay could not be loaded. It may have been deleted.'));
+
 export function openAny(app, then = level => app.play(level, 'link'), more) {
   const text = h('input', { type: 'text', placeholder: 'K64_…_K64', dir: 'ltr', autocomplete: 'off', spellcheck: false });
   const go = levels => {
@@ -144,7 +148,7 @@ export function openAny(app, then = level => app.play(level, 'link'), more) {
         const replay = m && m[1] === 'replay' ? await app.replayOf(m[2]) : replays.fromText(text.value);
         if (!text.isConnected) return; // closed in the meantime
         if (replay) return play(replay);
-        if (short) return ui.note(t('The replay could not be loaded. It may have been deleted.'));
+        if (short) return ui.note(notLoaded());
         const level = m ? share.fromLink(m[2]) : share.fromK64(text.value);
         go(level ? [level] : []);
       }),
@@ -269,7 +273,7 @@ function settingsScreen(app, waits) {
         ui.note(t('Progress erased.'));
       }
     }),
-    h('h3', {}, t('Something wrong?')), button(t('Report a bug'), 'yellow', () => showReport(app)));
+    !site && h('h3', {}, t('Something wrong?')), !site && button(t('Report a bug'), 'yellow', () => showReport(app)));
   return ui.screen('settings', t('Settings'), {}, h('div', { class: 'scroll' }, body));
 }
 
@@ -278,6 +282,7 @@ function settingsScreen(app, waits) {
 // The attribution stays as it is in every language.
 export function showHelp(app) {
   const link = (text, href) => h('a', { href, dir: text === href ? 'ltr' : '', target: '_blank', rel: 'noopener' }, text);
+  const legal = (text, name) => (site ? h('a', { href: '#', onclick: e => { e.preventDefault(); ui.open(ui.screen('legal', text, {}, h('div', { class: 'scroll', tabindex: 0 }, h('p', { class: 'inner lines', dir: 'ltr', lang: 'en' }, FILES.legal[name])))); } }, text) : link(text, `legal/${name}.txt`));
   const body = h('div', { class: 'inner' },
     h('p', {}, t('Collect every diamond. Monsters catch Kye when they are next to it, and there are three lives, unless the level says otherwise. A finished level opens the next one.')),
     h('p', {}, t('For every {n} levels you finish, you earn a skip. When you are stuck, use it in the menu or after losing: the next level opens, and you can come back to the skipped one any time.', { n: PER_SKIP })),
@@ -294,16 +299,18 @@ export function showHelp(app) {
       drawIcon(c, app.sheet, name, 48);
       return h('div', { class: 'thing' }, c, h('div', {}, h('b', {}, say(title)), say(text)));
     }),
-    h('h3', {}, t('Something wrong?')), button(t('Report a bug'), 'yellow', () => showReport(app)),
+    !site && h('h3', {}, t('Something wrong?')), !site && button(t('Report a bug'), 'yellow', () => showReport(app)),
     h('h3', {}, t('About')),
     h('p', {}, t('Kye was created by Colin Garbutt in 1992, who also drew its pictures. Many thanks to him. The levels are by Colin Garbutt and the players who have made and shared them since; their names are in the levels.')),
+    site && h('p', {}, parts(t('This is the game as a single file. Your progress is kept in this browser only, not in an account, and it can get lost. The newest version is at {address}.'), { address: link(site, site) })),
+    site && events && h('p', {}, parts(t('When there is a connection, it tells {address} the same as the game there does, and that it is the single file:'), { address: link(site, site) })),
     app.account.events && h('p', {}, t('The game tells this site when it is started and when a level is started, restarted, finished (with the time) or lost (with the reason), whether it was chosen at random, and which cheats are on, together with a random number for this browser, the game\'s version and the kind of browser and system.')),
     app.account.events && h('p', {}, t('It also tells when you leave or skip a level, erase your progress, switch a cheat on or off, change the language, open the editor, pass a level on, open a link, watch a replay or install the game, and when you make an account, sign in or out, or delete the account. With that it sends the language of the game and whether you are signed in, but not to which account.')),
     app.account.replays && h('p', {}, t('When you finish a level for the first time or beat your best time, without cheats other than Unlock all levels, the replay is sent to this site: the level, when it was played, and every move. The ten fastest of each level are kept, without a name but with a code made from the random number of this browser, and may be used for level completion videos on our YouTube channel. They are not part of an account and stay when it is deleted.')),
     app.account.replays && h('p', {}, t('When you save a replay or copy a link to it, this site keeps a copy: the level, when it was played, and every move, with the same kind of code. Whoever has the link can watch it. Delete the replay under Levels, Replays, and the copy goes too, unless somebody else has saved the same one. The site also counts how often the replays it keeps are watched, with such a code for each player.')),
     h('p', {}, t('Kye for the web, version {version}.', { version: VERSION }), ' ', h('bdi', { dir: 'ltr', lang: 'en' }, 'Copyright (C) 2026 Geoff Woollams.'), ' ',
       parts(t('This program comes with absolutely no warranty. It is free software under the GNU General Public License, version 3 or later, and you are welcome to share it under its conditions: {licence}, {notice}, {others}.'),
-        { licence: link(t('licence'), 'legal/LICENSE.txt'), notice: link(t('notice'), 'legal/NOTICE.txt'), others: link(t('parts by others'), 'legal/THIRD-PARTY.txt') })),
+        { licence: legal(t('licence'), 'LICENSE'), notice: legal(t('notice'), 'NOTICE'), others: legal(t('parts by others'), 'THIRD-PARTY') })),
     h('p', {}, parts(t('Source code of this web version: {address}'), { address: link('https://github.com/geoffwoollams/kye-web', 'https://github.com/geoffwoollams/kye-web') })),
     h('p', { dir: 'ltr', lang: 'en' }, 'Based on Kye by Geoff Woollams, ', link('https://github.com/geoffwoollams/Kye', 'https://github.com/geoffwoollams/Kye'), ' (the Unity version)'));
   ui.open(ui.screen('help', t('Help'), {}, h('div', { class: 'scroll', tabindex: 0 }, body)));

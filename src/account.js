@@ -1,6 +1,7 @@
 // The player's account. A guest needs none of this: every call may fail and the game goes on.
 import { t } from './i18n.js';
 import * as replays from './replay.js';
+import { site, events } from './files.js';
 
 const API = 'api/';
 
@@ -26,6 +27,11 @@ export class Account {
   get called() { return this.user.name === 'Player' ? t('Player') : this.user.name; }
 
   async load() {
+    if (site) {
+      // No server part, only a place for the events.
+      Object.assign(this, { events, reached: true });
+      return this.flush();
+    }
     try {
       const r = await fetch(API + 'session.php', { credentials: 'same-origin', cache: 'no-store' });
       if (!r.ok || !/json/.test(r.headers.get('content-type'))) {
@@ -145,7 +151,7 @@ export class Account {
   report(event, data) {
     if (this.reached && !this.events) return;
     const known = this.reached || this.user;
-    if (this.waiting.push({ pid: this.store.pid, event, version: VERSION, ...data, ...(known && { signedin: !!this.user }) }) > 50) this.waiting.shift();
+    if (this.waiting.push({ pid: this.store.pid, event, version: VERSION, ...data, ...(site && { platform: 'Offline HTML' }), ...(known && { signedin: !!this.user }) }) > 50) this.waiting.shift();
     if (this.reached) this.flush();
   }
 
@@ -155,7 +161,8 @@ export class Account {
     if (!this.events) return;
     for (const one of list) {
       const all = { signedin: !!this.user, ...one };
-      fetch(this.events, { method: 'POST', keepalive: true, credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(all) })
+      // A file is no site: it can only send, without reading the answer.
+      fetch(this.events, { method: 'POST', keepalive: true, credentials: 'omit', ...(site ? { mode: 'no-cors' } : { headers: { 'Content-Type': 'application/json' } }), body: JSON.stringify(all) })
         .catch(() => { if (this.waiting.length < 50) this.waiting.push(all); });
     }
   }
@@ -198,6 +205,7 @@ export class Account {
   }
 
   async savedReplay(id) {
+    if (site) return null;
     try {
       const r = await fetch(API + 'saved.php?id=' + id, { credentials: 'omit', signal: AbortSignal.timeout(15000) }), { replay } = await r.json();
       return r.ok && typeof replay === 'string' ? replay : null;

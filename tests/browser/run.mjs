@@ -968,6 +968,135 @@ jobs.push(['cheats', 'chromium', {}, async ({ open }) => {
   assert.deepEqual(Object.keys(await best(page)), ['first']);
 }]);
 
+jobs.push(['Autoplay: the keys that show it, and the button', 'chromium', {}, async ({ open }) => {
+  const page = await open(), row = page.getByRole('checkbox', { name: 'Autoplay' }), chosen = () => page.evaluate(() => [!!kye.store.settings.cheats, !!kye.store.settings.autoplay, kye.store.autoplay, kye.store.cheats.length]);
+  await page.click('[data-go=settings]');
+  await page.getByLabel('Enable cheats').check();
+  assert.equal(await row.count(), 0, 'only with the keys');
+  await page.getByLabel('Enable cheats').uncheck();
+  await page.keyboard.press('a');
+  await page.keyboard.press('p');
+  assert.equal(await row.count(), 0, 'one after the other is not together');
+  await page.keyboard.down('a');
+  await page.keyboard.down('p');
+  await page.keyboard.up('a');
+  await page.keyboard.up('p');
+  assert(await row.isVisible() && await row.evaluate(e => e === document.activeElement));
+  await row.check();
+  assert(await page.getByLabel('Enable cheats').isChecked());
+  assert.deepEqual(await chosen(), [true, true, true, 0], 'on its own it marks nothing');
+  await page.getByLabel('Enable cheats').uncheck();
+  assert.deepEqual(await chosen(), [false, true, false, 0]);
+  await page.getByLabel('Enable cheats').check();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => kye.playKey('first'));
+  assert(await page.locator('#autoplay').isVisible());
+  // The player's own game counts while the button is there.
+  await finishFirst(page);
+  assert.deepEqual(Object.keys(await best(page)), ['first']);
+  await page.reload();
+  await page.waitForFunction(() => window.kye && kye.store && kye.store.imported);
+  await page.click('[data-go=settings]');
+  await row.uncheck();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => kye.playKey('first'));
+  assert.equal(await page.locator('#autoplay').isVisible(), false);
+  await page.keyboard.press('Escape');
+  await page.click('#pause >> text="Settings"');
+  assert.equal(await row.count(), 0, 'not shown any more');
+  // On a phone: five quick taps on the heading.
+  for (let n = 0; n < 5; n++) await page.locator('#settings h3', { hasText: 'Cheats' }).click();
+  assert(await row.isVisible());
+}]);
+
+for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['Autoplay: plays, and counts for nothing', engine, { serviceWorkers: 'block' }, async ({ open, context }) => {
+  const events = [], sent = [];
+  await context.route('**/api/session.php', r => r.fulfill({ json: { user: null, providers: [], csrf: null, events: '/log.php', replays: true } }));
+  await context.route('**/log.php', r => { events.push(r.request().postDataJSON()); return r.fulfill({ status: 200, body: 'ok' }); });
+  await context.route('**/api/replay.php', r => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true } }); });
+  const page = await open(), told = async name => { for (let t = 0; t < 60 && !events.some(e => e.event === name); t++) await page.waitForTimeout(50); return events.splice(0).filter(e => e.event === name); };
+  const on = () => page.getAttribute('#autoplay', 'aria-pressed');
+  await page.evaluate(() => { const { store } = kye; for (const k of kye.keys.slice(0, 4)) store.finish(k, 5000); store.change(() => Object.assign(store.settings, { cheats: true, autoplay: true })); kye.applySettings(); });
+  // The fifth level, which would open the sixth and earn a skip.
+  const before = await page.evaluate(() => { kye.levels[kye.keys[4]] = kye.levels.first; kye.playKey(kye.keys[4]); return [kye.store.finished, kye.store.skips, kye.store.unlocked(kye.keys[5])]; });
+  assert.deepEqual(before, [4, 0, false]);
+  assert.equal(await on(), 'false');
+  await page.click('#autoplay');
+  await until(page, 'complete');
+  assert.deepEqual(await page.evaluate(() => [kye.store.finished, kye.store.skips, kye.store.unlocked(kye.keys[5])]), before);
+  assert.match(await page.textContent('#complete .time'), /not kept/);
+  assert.equal(await page.locator('#complete .earned').count(), 0);
+  assert.equal(await page.locator('#complete >> text="Next level"').count(), 0, 'the next level is still locked');
+  assert.equal(await on(), 'false');
+  assert.deepEqual((await told('level_complete')).map(e => [e.cheats, e.autoplay]), [[true, true]]);
+  assert.deepEqual(sent, []);
+  await page.click('#complete >> text="Save replay"');
+  // Playing it again is the player's own game, and counts.
+  await page.click('#complete >> text="Play again"');
+  assert.equal(await on(), 'false');
+  await page.keyboard.press('ArrowRight');
+  await until(page, 'complete');
+  assert.equal(await page.evaluate(() => kye.store.finished), 5);
+  assert.deepEqual((await told('level_complete')).map(e => ['cheats' in e, 'autoplay' in e]), [[false, false]]);
+  assert.equal(sent.length, 1);
+  // The next level is not played as well.
+  await page.click('#complete >> text="Next level"');
+  await page.waitForTimeout(300);
+  assert.equal(await on(), 'false');
+  assert.equal(await page.evaluate(() => kye.world().moves), 0);
+  await page.keyboard.press('Escape');
+  await page.click('#pause >> text="Levels"');
+  await page.click('#levels >> text="Replays"');
+  await page.locator('#replays .level button').first().click();
+  assert.match(await page.textContent('#level-hint'), /with cheats \(Autoplay\)/);
+  assert.equal(await page.locator('#autoplay').isVisible(), false);
+  await until(page, 'replay-over');
+  assert.doesNotMatch(await page.textContent('#replay-over'), /differently/);
+}]);
+
+for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['Autoplay: stops when the player takes over', engine, {}, async ({ open }) => {
+  const page = await open(), on = () => page.getAttribute('#autoplay', 'aria-pressed');
+  await page.evaluate(() => { kye.store.change(() => Object.assign(kye.store.settings, { cheats: true, autoplay: true })); kye.applySettings(); });
+  const long = board('K' + ' '.repeat(27), ...Array(16).fill(''), ' '.repeat(27) + '*');
+  const moving = () => page.waitForFunction(() => kye.world().moves > 3);
+  await play(page, long);
+  await page.click('#autoplay');
+  await moving();
+  assert.equal(await on(), 'true');
+  await page.keyboard.press('ArrowUp');
+  await page.waitForFunction(() => document.getElementById('autoplay').getAttribute('aria-pressed') === 'false');
+  let moves = await page.evaluate(() => kye.world().moves);
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => kye.world().moves), moves);
+  // On and off with the button, and on through a pause. The pointer is let go of.
+  await page.evaluate(() => { kye.world().follow = true; });
+  await page.click('#autoplay');
+  await page.waitForFunction(m => kye.world().moves > m + 2, moves);
+  assert.equal(await page.evaluate(() => kye.world().follow), false);
+  await page.keyboard.press('Escape');
+  await until(page, 'pause');
+  await page.keyboard.press('Escape');
+  await until(page, 'game');
+  assert.equal(await on(), 'true');
+  moves = await page.evaluate(() => kye.world().moves);
+  await page.waitForFunction(m => kye.world().moves > m + 2, moves);
+  await page.click('#autoplay');
+  assert.equal(await on(), 'false');
+  // It gives up where nothing can be done, and the game is the player's again.
+  await play(page, board('K5*', '55'));
+  await page.click('#autoplay');
+  await page.waitForFunction(() => /no way through/.test(document.getElementById('note').textContent));
+  assert.equal(await on(), 'false');
+  assert.equal(await top(page), 'game');
+  // Another level ends it as well.
+  await play(page, long);
+  await page.click('#autoplay');
+  await moving();
+  await page.evaluate(() => kye.playKey('first'));
+  await page.waitForTimeout(200);
+  assert.deepEqual([await on(), await page.evaluate(() => kye.world().moves)], ['false', 0]);
+}]);
+
 for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['events and bug reports', engine, { serviceWorkers: 'block' }, async ({ open, context }) => {
   const events = [], reports = [];
   let answer = 200, late;
@@ -1169,9 +1298,11 @@ async function tour(page, say, look) {
   await page.click('[data-action=up]');
   await look('settings-press');
   await page.keyboard.press('w');
-  await page.locator('#settings .inner > .row input[type=checkbox]').check();
+  await page.locator('#settings .inner > .row:not([hidden]) input[type=checkbox]').check();
   await page.evaluate(() => { const s = document.querySelector('#settings .scroll'); s.scrollTop = s.scrollHeight; });
   await look('settings-end');
+  await page.locator('#settings h3', { hasText: say('Cheats') }).click({ clickCount: 5 });
+  await look('settings-autoplay');
   await press('#settings', 'Report a bug');
   await look('report');
   await escape();
@@ -1229,6 +1360,10 @@ async function tour(page, say, look) {
   await page.evaluate(() => { const l = kye.levelOf('first'); kye.play({ ...l, options: { time: 600, moves: 99, sight: 5 } }, 'link'); });
   await page.waitForTimeout(300);
   await look('game-rules');
+  await page.evaluate(() => { kye.store.settings.autoplay = true; kye.applySettings(); });
+  await page.locator('#autoplay').waitFor();
+  await look('game-autoplay');
+  await page.evaluate(() => { delete kye.store.settings.autoplay; kye.applySettings(); });
   await escape();
   await press('#pause', 'Main menu');
   await page.click('[data-go=editor]');

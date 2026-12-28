@@ -741,7 +741,7 @@ sql("UPDATE replays SET hidden = 1 WHERE best_ms = 1000");
 $send(12, $replay('first', 30));
 check('one that was taken out does not come back', $times('hidden = 1') === [1000] && $times()[0] === 10000, $times());
 $rows = number('SELECT COUNT(*) FROM replays');
-foreach (['lost' => $replay('first', 60, 0), 'with cheats' => $replay('first', 60, 3), 'an unknown level' => $replay('nonsense', 60), 'no input' => $replay('first', 60, 1, ''), 'too little input' => $replay('first', 60, 1, "\x05\x0a"), 'input cut off' => $replay('first', 60, 1, "\x25\x01"), 'no steps' => $replay('first', 0),
+foreach (['lost' => $replay('first', 60, 0), 'with cheats' => $replay('first', 60, 3), 'by Autoplay' => $replay('first', 60, 7), 'by Autoplay and nothing about cheats' => $replay('first', 60, 5), 'an unknown level' => $replay('nonsense', 60), 'no input' => $replay('first', 60, 1, ''), 'too little input' => $replay('first', 60, 1, "\x05\x0a"), 'input cut off' => $replay('first', 60, 1, "\x25\x01"), 'no steps' => $replay('first', 0),
     'another format' => $replay('first', 60, 1, 'x', 2), 'cut off' => substr($replay('first', 60), 0, 60), 'too long' => $replay('first', 60, 1, str_repeat('x', 46000)), 'nonsense' => str_repeat('_', 500), 'other characters' => $replay('first', 60) . '%'] as $what => $text) {
     check("refused: $what", is_error($a = $send(50, $text), 400, 'bad-request'), $a);
 }

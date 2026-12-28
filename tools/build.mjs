@@ -25,10 +25,12 @@ const languages = {};
 for (const { code } of LANGUAGES) if (fs.existsSync(`src/i18n/${code}.json`)) languages[code] = asset(code + '.json', JSON.stringify(JSON.parse(read(`src/i18n/${code}.json`))));
 const files = { languages, sprites: pictures['sprites.png'], levels: asset('levels.txt', read('src/data/levels.txt')) };
 
+const options = { bundle: true, minify: true, write: false, format: 'iife', target: ['chrome80', 'firefox78', 'safari14'], define: { VERSION: JSON.stringify(version) } };
+files.worker = asset('worker.js', (await build({ ...options, entryPoints: ['src/auto/worker.js'] })).outputFiles[0].text);
+
 const css = (await transform(String(read('src/style.css')).replace(/url\("assets\/([\w.-]+)"\)/g, (_, f) => `url("${path.basename(pictures[f])}")`), { loader: 'css', minify: true, target: ['chrome80', 'firefox78', 'safari14'] })).code;
 const js = (await build({
-  entryPoints: ['src/main.js'], bundle: true, minify: true, write: false, format: 'iife', target: ['chrome80', 'firefox78', 'safari14'],
-  define: { FILES: JSON.stringify(files), VERSION: JSON.stringify(version) },
+  ...options, entryPoints: ['src/main.js'], define: { ...options.define, FILES: JSON.stringify(files) },
   banner: { js: '/*! Kye for the web, https://github.com/geoffwoollams/kye-web, Copyright (C) 2026 Geoff Woollams, GPL-3.0-or-later. Based on Kye by Geoff Woollams, https://github.com/geoffwoollams/Kye (the Unity version). See legal/NOTICE.txt */' },
 })).outputFiles[0].text;
 const style = asset('style.css', css), script = asset('main.js', js);

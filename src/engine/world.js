@@ -421,6 +421,8 @@ export class World {
 
   // ---- What items do by themselves -------------------------------------------------------------------------------
 
+  tickAll(items, count) { for (let i = 0; i < count; i++) this.tickItem(items[i]); }
+
   tickItem(item) {
     if (!item.alive) return;
     const kind = item.kind;
@@ -720,8 +722,8 @@ export class World {
     if (this.running) {
       // New items think from the next step on.
       const { replaced, thinkers } = this, r = replaced.length, n = thinkers.length;
-      for (let i = 0; i < r; i++) this.tickItem(replaced[i]);
-      for (let i = 0; i < n; i++) this.tickItem(thinkers[i]);
+      this.tickAll(replaced, r);
+      this.tickAll(thinkers, n);
     }
     if (this.hasDiamonds && this.diamonds === 0 && this.running) {
       this.running = false;

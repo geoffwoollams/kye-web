@@ -52,6 +52,6 @@ function replay_head(string $text): ?array
         }
         $run += $more;
     }
-    $flags = ord($bytes[1]);
-    return ['key' => $key, 'ms' => max(1, (int) round($steps * 1000 / 60)), 'won' => ($flags & 1) !== 0, 'cheated' => ($flags & 2) !== 0];
+    $flags = ord($bytes[1]); // 4: Autoplay had a part in it, which is one of the cheats
+    return ['key' => $key, 'ms' => max(1, (int) round($steps * 1000 / 60)), 'won' => ($flags & 1) !== 0, 'cheated' => ($flags & 6) !== 0];
 }

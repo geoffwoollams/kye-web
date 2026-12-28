@@ -16,9 +16,9 @@ const texts = list(), { LANGUAGES } = i18n;
 function faults({ code, forms, form }, all) {
   const bad = [], say = (what, key) => bad.push(`${code}: ${what}: ${key}`), known = new Set(texts.map(e => e.text));
   for (const key in all) if (!known.has(key)) say('not in the list', key);
-  for (const { text, plural } of texts) {
+  for (const { text, plural, new: fresh } of texts) {
     const own = all[text], several = plural !== undefined;
-    if (own === undefined) { say('missing', text); continue; }
+    if (own === undefined) { if (!fresh) say('missing', text); continue; }
     if (several !== Array.isArray(own)) { say(several ? 'needs a list of plural forms' : 'needs one text', text); continue; }
     if (several && own.length !== forms) { say(`needs ${forms} plural forms and has ${own.length}`, text); continue; }
     [].concat(own).forEach((t, n) => {

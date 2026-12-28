@@ -4,8 +4,9 @@ import { toLink, fromLink, toBytes, fromBytes } from './share.js';
 
 // A replay is the level, the seed of the random numbers and what was pressed in each step. The same rules make the same
 // game of it again. As text it is KYR_…_KYR around base64url of:
-//   1, flags (1: won, 2: cheats), the seed (4 bytes), steps, when it was played (Unix seconds), then the version of the
-//   game, the key of a built-in level or nothing, and the level as in a link, each after its length, then the input.
+//   1, flags (1: won, 2: cheats, 4: Autoplay, always with 2), the seed (4 bytes), steps, when it was played (Unix
+//   seconds), then the version of the game, the key of a built-in level or nothing, and the level as in a link, each after
+//   its length, then the input.
 // The input is a list of: a byte with x + 1 + 3 * (y + 1), 16 new press, 32 pointer, 64 god mode, 128 unlimited lives;
 // for the pointer two more with x, y * 32, 1024 click, 2048 follow or stop; and how many steps it lasts.
 // Numbers have 7 bits a byte, the lowest first.
@@ -15,7 +16,8 @@ const LONGEST = 200000; // bytes of input
 export function seeded(seed) {
   let s = seed >>> 0 || 1;
   const next = () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; };
-  return { int: (min, max) => min + Math.floor(next() * (max - min)), float: (min, max) => min + next() * (max - min) };
+  // seeded(state) goes on from there.
+  return { int: (min, max) => min + Math.floor(next() * (max - min)), float: (min, max) => min + next() * (max - min), get state() { return s >>> 0; } };
 }
 
 export const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0] || 1;
@@ -29,6 +31,7 @@ export class Recorder {
     this.bytes = [];
     this.look = this.where = -1;
     this.run = 0;
+    this.auto = false; // whether Autoplay had a part in it
   }
 
   // Called before each step with what the world is given.
@@ -57,7 +60,7 @@ export class Recorder {
   done(world, key) {
     this.flush();
     if (this.bytes.length >= LONGEST) return null;
-    return { seed: this.seed, won: world.state === 'complete', cheated: world.cheated, steps: world.elapsed, at: Math.floor(Date.now() / 1000), version: VERSION, key: key || '', level: world.level, input: this.bytes };
+    return { seed: this.seed, won: world.state === 'complete', cheated: world.cheated || this.auto, auto: this.auto, steps: world.elapsed, at: Math.floor(Date.now() / 1000), version: VERSION, key: key || '', level: world.level, input: this.bytes };
   }
 }
 
@@ -104,7 +107,7 @@ export function cheats(replay) {
 }
 
 export function toCode(r) {
-  const bytes = [1, (r.won ? 1 : 0) | (r.cheated ? 2 : 0), r.seed >>> 24, r.seed >>> 16 & 255, r.seed >>> 8 & 255, r.seed & 255];
+  const bytes = [1, (r.won ? 1 : 0) | (r.cheated || r.auto ? 2 : 0) | (r.auto ? 4 : 0), r.seed >>> 24, r.seed >>> 16 & 255, r.seed >>> 8 & 255, r.seed & 255];
   number(bytes, r.steps);
   number(bytes, r.at);
   for (const part of [toBytes(r.version), toBytes(r.key), decode(toLink(r.level))]) { number(bytes, part.length); bytes.push(...part); }
@@ -120,7 +123,7 @@ export function fromCode(code) {
   const part = () => { const n = count(), p = bytes.slice(at, at + n); at += n; return p; };
   const steps = count(), when = count(), version = fromBytes(part()).slice(0, 20), key = fromBytes(part()).slice(0, 64), level = fromLink(encode(part()));
   if (!level || !(steps > 0) || at >= bytes.length) return null;
-  return { seed: (bytes[2] << 24 | bytes[3] << 16 | bytes[4] << 8 | bytes[5]) >>> 0, won: !!(bytes[1] & 1), cheated: !!(bytes[1] & 2), steps, at: when, version, key, level, input: bytes.slice(at) };
+  return { seed: (bytes[2] << 24 | bytes[3] << 16 | bytes[4] << 8 | bytes[5]) >>> 0, won: !!(bytes[1] & 1), cheated: !!(bytes[1] & 6), auto: !!(bytes[1] & 4), steps, at: when, version, key, level, input: bytes.slice(at) };
 }
 
 export const toText = r => `KYR_${toCode(r)}_KYR`;

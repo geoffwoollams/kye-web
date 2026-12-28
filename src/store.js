@@ -138,6 +138,9 @@ export class Store {
     return s.cheats ? CHEATS.filter(c => s[c]) : [];
   }
 
+  // Whether there is a button for Autoplay. That alone marks nothing: only what Autoplay has played does.
+  get autoplay() { return !!(this.settings.cheats && this.settings.autoplay); }
+
   // The first level, the ones that were finished or skipped, and the one after each of those.
   unlocked(key) {
     const n = this.keys.indexOf(key);

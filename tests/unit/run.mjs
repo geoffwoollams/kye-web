@@ -12,6 +12,8 @@ import * as replays from '../../src/replay.js';
 import { Motion } from '../../src/view/motion.js';
 import { Keys, RIGHT } from '../../src/engine/keys.js';
 import { keyName, isLetter, Input } from '../../src/input.js';
+import { pack as packGame, unpack as unpackGame, sign } from '../../src/auto/sim.js';
+import { Pilot } from '../../src/auto/planner.js';
 
 const text = fs.readFileSync(path.join(import.meta.dirname, '../../src/data/levels.txt'), 'utf8').replace(/^=/, '');
 const levels = text.split('\n=').map(t => ({ key: t.slice(0, t.indexOf('\n')), level: parseLevel(t.slice(t.indexOf('\n') + 1)) }));
@@ -183,6 +185,9 @@ test('a replay makes the same game again', () => {
     assert.equal(state(again), state(w), key);
     assert.deepEqual(replays.cheats(back), used);
     assert.equal(used.god || used.endless, back.cheated);
+    // With Autoplay it always counts as cheated, also for whoever knows only that.
+    const auto = replays.toCode({ ...r, cheated: false, auto: true });
+    assert.deepEqual([replays.fromCode(auto).auto, replays.fromCode(auto).cheated, Buffer.from(auto, 'base64url')[1] & 6], [true, true, 6]);
   }
   assert(ends.failed > 50 && ends.playing > 50, JSON.stringify(ends));
   assert(longest < 60000, longest + ' characters');
@@ -194,9 +199,84 @@ test('replays of earlier versions end as they did', () => {
     for (let i; (i = p.next());) { w.god = i.god; w.endless = i.endless; w.step(i); }
     const { state, reason, steps, lives, diamonds, moves, kye } = old;
     assert.deepEqual([w.state, w.reason, w.elapsed, w.lives === Infinity ? null : w.lives, w.diamonds, w.moves, [w.kye.px, w.kye.py]], [state, reason, steps, lives, diamonds, moves, kye], old.key);
-    assert.deepEqual([r.key, r.steps, r.won], [old.key, steps, state === 'complete']);
+    assert.deepEqual([r.key, r.steps, r.won, r.auto], [old.key, steps, state === 'complete', false]);
     assert.equal(replays.toCode(r), old.code);
   }
+});
+
+// A slider that lies still counts its time only when it is needed again.
+const open = ['b3', 'b12', 'roller', 'jumping jacks', 'toffee']; // their edge isn't all wall
+test('a game played ahead goes as the real one', () => {
+  const look = w => JSON.stringify([w.state, w.now, w.diamonds, w.moves, w.nextMove, w.random.state, w.kye.px, w.kye.py, w.grid.map(i => i && [i.kind.name, i.px, i.py, i.x, i.y, i.dx, i.dy, i.rot, i.stuck, i.kind.forward ? 0 : i.last, i.munches, i.pushable, i.fuse, i.moves, i.touching, i.spawnDelay, i.spawnTries])]);
+  const directions = [[0, 1], [0, -1], [-1, 0], [1, 0]], any = r => { const [x, y] = directions[r.int(0, 4)]; return { x, y, down: true }; };
+  levels.forEach(({ key, level }, n) => {
+    if (n % 3 && !open.includes(key)) return;
+    const r = replays.seeded(n + 1), w = new World(level, replays.seeded(n + 7));
+    let s = unpackGame(structuredClone(packGame(w)));
+    for (let k = 0; k < 500; k++) {
+      const i = r.int(0, 3) ? { x: 0, y: 0, down: false } : any(r), { lives } = w;
+      w.step(i);
+      if (w.state !== 'playing') break;
+      if (w.lives < lives) { s = unpackGame(structuredClone(packGame(w))); continue; }
+      if (k % 9 === 0) { // the other copy goes its own way
+        const other = s;
+        s = s.copy();
+        for (let m = 0; m < 4; m++) other.step(any(r));
+      }
+      s.step(i);
+      if (k % 10 === 0) assert.equal(look(s), look(w), `${key}, step ${k}`);
+      if (k === 300) s = unpackGame(structuredClone(packGame(w)));
+    }
+  });
+});
+
+// Autoplay on a level, with the inputs of a player.
+const autoplay = (level, seed, god) => {
+  const w = new World(level, replays.seeded(seed)), rec = new replays.Recorder(seed), k = new Keys();
+  w.god = !!god;
+  const pilot = new Pilot(unpackGame(structuredClone(packGame(w))), seed);
+  while (!pilot.over) {
+    const steps = pilot.next();
+    for (const way of steps || []) {
+      const bits = way < 0 ? 0 : 1 << way;
+      assert.equal(w.state, 'playing');
+      k.frame(bits, bits);
+      const input = { x: k.x, y: k.y, down: k.down };
+      rec.auto = w.cheated = true;
+      rec.add(input, w);
+      w.step(input);
+    }
+    if (steps && !pilot.won) assert.equal(pilot.sign, sign(w));
+  }
+  return { w, rec, won: pilot.won };
+};
+
+test('Autoplay finishes levels, and its replays play back exactly', () => {
+  for (const key of ['first', 'gallery', 'barriers', 'square', 'remote', 'medium2', 'unfinished', 'kye kye']) {
+    const { level } = levels.find(l => l.key === key);
+    // One attempt may fail.
+    const { w, rec } = [1, 2, 3, 4].map(seed => () => autoplay(share.clean(level), seed)).reduce((got, next) => (got && got.won ? got : next()), null);
+    assert.equal(w.state, 'complete', key);
+    const r = rec.done(w, key), back = replays.fromCode(replays.toCode(r)), again = new World(back.level, replays.seeded(back.seed)), p = new replays.Player(back);
+    assert.deepEqual([back.won, back.cheated, back.auto], [true, true, true]);
+    for (let i; (i = p.next());) again.step(i);
+    assert.deepEqual([again.state, again.elapsed, again.moves], ['complete', w.elapsed, w.moves], key);
+    assert.deepEqual(replays.cheats(back), { god: false, endless: false });
+  }
+});
+
+test('Autoplay keeps to the options of a level, and gives up where there is no way', () => {
+  const rows = (...lines) => Array.from({ length: 20 }, (_, y) => (y === 0 || y === 19 ? '5'.repeat(30) : ('5' + (lines[y - 1] || '')).padEnd(29) + '5'));
+  const run = (options, ...lines) => autoplay({ name: '', hint: '', message: '', rows: rows(...lines), ...(options && { options }) }, 3);
+  assert.equal(run({ time: 5 }, 'K    *').w.state, 'complete');
+  assert.equal(run({ time: 3, survive: true }, 'K    E').w.state, 'complete');
+  assert.equal(run({ moves: 5 }, 'K    *').w.state, 'complete');
+  assert.equal(run({ moves: 4 }, 'K    *').won, false);
+  // Nothing can leave the board, also where there is no wall at its edge.
+  const bare = ['b'.repeat(30), 'KbB*'.padEnd(30), ...Array(16).fill(' '.repeat(30)), 'b'.repeat(28) + '**', 'b'.repeat(30)].map((r, y) => (y === 1 ? ' ' + r.slice(0, 29) : r));
+  assert.equal(autoplay({ name: '', hint: '', message: '', rows: bare }, 1).w.state, 'complete');
+  const shut = run(null, 'K5*', '55');
+  assert.deepEqual([shut.won, shut.w.state], [false, 'playing']);
 });
 
 test('hostile replays become harmless', () => {

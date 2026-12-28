@@ -1,5 +1,6 @@
 // Finds every text of the game in src/ and brings src/i18n/texts.json up to date: new ones are added without a note,
-// and those that are gone are taken out. Usage: texts.mjs
+// and those that are gone are taken out. A new one is marked: until the mark is taken out, a language may be without it and
+// shows it in English. Usage: texts.mjs
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -35,7 +36,7 @@ export function find() {
 if (process.argv[1] === import.meta.filename) {
   const notes = new Map(fs.existsSync(LIST) ? list().map(e => [e.text, e]) : []), now = find();
   for (const e of now) if (!notes.has(e.text)) console.log('new: ' + e.text);
-  const texts = now.map(e => ({ ...e, note: '', ...(notes.has(e.text) && { note: notes.get(e.text).note }) }));
+  const texts = now.map(e => ({ ...e, note: '', ...(notes.has(e.text) ? { note: notes.get(e.text).note, new: notes.get(e.text).new } : { new: true }) }));
   fs.writeFileSync(LIST, '[\n' + texts.map(e => '  ' + JSON.stringify(e)).join(',\n') + '\n]\n');
   console.log(`${texts.length} texts, ${texts.filter(e => !e.note).length} without a note`);
 }

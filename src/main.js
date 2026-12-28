@@ -18,6 +18,7 @@ import * as i18n from './i18n.js';
 import { t, tn } from './i18n.js';
 import { optionTexts } from './names.js';
 import { Update, goesOn } from './update.js';
+import { Autoplay, ATTEMPTS } from './auto/autoplay.js';
 
 const $ = id => document.getElementById(id);
 const touch = matchMedia('(pointer: coarse)');
@@ -31,6 +32,7 @@ let view = null, world = null, running = false, settle = 0, asked = 0;
 let game = { key: null, level: null, from: '' }, played = false;
 let begun = false; // whether a built-in level was started and is neither finished nor lost
 let recorder = null, player = null, speed = 1;
+const auto = new Autoplay();
 
 // ---- Loading -------------------------------------------------------------------------------------------------------
 
@@ -200,6 +202,7 @@ function load(key) { start({ key, level: levelOf(key), from: '' }); }
 
 function start(next) {
   if (next !== game) left();
+  auto.forget(auto.on);
   game = next;
   const seed = game.replay ? game.replay.seed : replays.newSeed();
   world = new World(game.level, replays.seeded(seed));
@@ -223,6 +226,7 @@ function labels() {
   $('board').setAttribute('aria-label', t('Level {name}', { name: game.level.name }));
   accountLabel();
   bar(true);
+  autoLabel();
 }
 
 function cheat() {
@@ -234,7 +238,8 @@ function cheat() {
 
 // Only the built-in levels are counted. Names as Kye for Unity sends them.
 function tell(event, level, more) {
-  if (game.key) app.account.report(event, { level, ...more, ...(app.store.cheats.length && { cheats: true }) });
+  const byAuto = !!recorder && recorder.auto;
+  if (game.key) app.account.report(event, { level, ...more, ...((app.store.cheats.length || byAuto) && { cheats: true }), ...(byAuto && { autoplay: true }) });
 }
 
 // The level that was played is given up for something else.
@@ -259,6 +264,7 @@ function renew() {
 }
 
 function playKey(key) {
+  auto.stop();
   played = true;
   app.store.played(key);
   if (app.update && spare() && app.update.load(key)) return;
@@ -271,6 +277,7 @@ function playKey(key) {
 }
 
 function play(level, from) {
+  auto.stop();
   ui.closeAll();
   start({ key: null, level, from });
   resume();
@@ -283,13 +290,14 @@ function play(level, from) {
 function replayText(r) {
   const time = ui.time(replays.milliseconds(r.steps));
   if (r.cheated) {
-    const { god, endless } = replays.cheats(r), names = [god && t('God mode'), endless && t('Unlimited lives')].filter(Boolean);
+    const { god, endless } = replays.cheats(r), names = [god && t('God mode'), endless && t('Unlimited lives'), r.auto && t('Autoplay')].filter(Boolean);
     return (r.won ? t('Replay: completed in {time}, with cheats', { time }) : t('Replay: lost after {time}, with cheats', { time })) + (names.length ? ` (${i18n.list(names)})` : '');
   }
   return r.won ? t('Replay: completed in {time}', { time }) : t('Replay: lost after {time}', { time });
 }
 
 function watch(replay) {
+  auto.stop();
   app.account.report('replay_watched', { level: app.keys.includes(replay.key) ? replay.key : undefined });
   ui.closeAll();
   start({ key: null, level: replay.level, from: 'replay', replay });
@@ -325,6 +333,11 @@ function keepReplay(replay) {
 }
 
 function restart() {
+  auto.stop();
+  again();
+}
+
+function again() {
   tell('level_restarted', game.level.name);
   begun = !!game.key;
   ui.closeAll();
@@ -422,8 +435,53 @@ function resume() {
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
   input.release();
   clock.reset();
+  auto.forget(true); // the settings may have changed what can happen
+  autoLabel();
   sound.wake();
   wake();
+}
+
+// ---- Autoplay -----------------------------------------------------------------------------------------------------
+
+// One of the cheats: a level it has played in is not kept, whoever finishes it.
+const autoAllowed = () => app.store.autoplay && !player;
+
+function autoLabel() {
+  if (auto.on && !autoAllowed()) auto.stop();
+  const b = $('autoplay'), on = auto.on;
+  b.hidden = !autoAllowed();
+  b.setAttribute('aria-pressed', on);
+  b.classList.toggle('thinking', auto.thinking);
+}
+
+function autoSwitch() {
+  if (!running) return;
+  if (auto.on) auto.stop(); else auto.start();
+  autoLabel();
+}
+
+function autoEnd(text) {
+  auto.stop();
+  autoLabel();
+  ui.note(text);
+}
+
+auto.onBroken = () => autoEnd(t('Autoplay does not work in this browser.'));
+
+// Its next step, or nothing while it is thinking. Kye may still be following the pointer: that ends first.
+function autoStep(pointer) {
+  if (world.follow) return { held: 0, pressed: 0, pointer: { ...pointer, toggle: true } };
+  const way = auto.take(world);
+  if (way) recorder.auto = world.cheated = true;
+  return way && { ...way, pointer };
+}
+
+// It sees no way to go on, or has lost: another try, which goes differently.
+function autoAgain() {
+  if (auto.attempt >= ATTEMPTS) return false;
+  auto.attempt++;
+  again();
+  return true;
 }
 
 function pause() {
@@ -454,6 +512,7 @@ function stop() {
 }
 
 function toMenu() {
+  auto.stop();
   ui.closeAll();
   load(app.store.highest);
   ui.open($('menu'), { back: () => {} });
@@ -462,8 +521,16 @@ function toMenu() {
 
 function ended() {
   if (player) return replayOver();
+  if (auto.on && world.state === 'failed' && auto.attempt < ATTEMPTS) {
+    tell('level_failed', game.level.name, { reason: world.reason });
+    return autoAgain();
+  }
+  auto.stop();
+  autoLabel();
   stop();
-  const won = world.state === 'complete', replay = recorder.done(world, game.key), next = won && neighbour(1), name = game.level.name;
+  const won = world.state === 'complete', replay = recorder.done(world, game.key), name = game.level.name;
+  // What Autoplay has finished opens nothing.
+  const next = won && neighbour(1), open = next && (!recorder.auto || app.store.unlocked(next));
   let line = won ? game.level.message || i18n.say(world.reason) : i18n.say(world.reason), time = '', note = '', record = false, earned = false, more = { reason: world.reason };
   if (won) {
     sound.play('complete');
@@ -491,9 +558,9 @@ function ended() {
     skip: won && game.key && { earned, left: app.store.skips, towards: app.store.finished % PER_SKIP, per: PER_SKIP },
   }, h('div', { class: 'stack' },
     editor && button(t('Back to the editor'), 'yellow', () => app.editor.back(), { 'data-first': true }),
-    next && button(t('Next level'), 'green', () => playKey(next), { 'data-first': true }),
+    open && button(t('Next level'), 'green', () => playKey(next), { 'data-first': true }),
     h('div', { class: 'pair' },
-      button(won ? t('Play again') : t('Try again'), won ? 'orange' : 'green', restart, { 'data-first': !next && !editor }),
+      button(won ? t('Play again') : t('Try again'), won ? 'orange' : 'green', restart, { 'data-first': !open && !editor }),
       editor ? menu : button(t('Levels'), 'blue', () => showLevels(app))),
     !won && skipButton(),
     editor || !save ? save || !editor && menu : h('div', { class: 'pair' }, save, menu)));
@@ -520,19 +587,32 @@ function frame(now) {
   if (running) {
     input.poll(now);
     for (let n = 0; n < steps * speed && running; n++) {
-      const { held, pressed, pointer } = input.take();
-      let now;
+      let { held, pressed, pointer } = input.take(), now;
       if (player) {
         now = player.next();
         if (!now) { replayOver(); break; }
         world.god = now.god;
         world.endless = now.endless;
       } else {
+        if (auto.on && (pressed || pointer.click || pointer.toggle)) { // the player takes over
+          auto.stop();
+          autoLabel();
+        }
+        if (auto.on) {
+          const step = autoStep(pointer);
+          autoLabel();
+          if (!step) {
+            if (auto.hopeless && !autoAgain()) autoEnd(t('Autoplay found no way through this level.'));
+            break;
+          }
+          ({ held, pressed, pointer } = step);
+        }
         keys.frame(held, pressed);
         now = { x: keys.x, y: keys.y, down: keys.down, pointer };
         recorder.add(now, world);
       }
       world.step(now);
+      if (auto.on) auto.taken(world);
       view.motion.step(world);
       if (world.events.length) events(world.events);
       if (world.state !== 'playing') { ended(); break; }
@@ -572,6 +652,7 @@ function applySettings() {
   document.body.classList.toggle('calm', view.calm);
   view.all = true;
   cheat();
+  autoLabel();
   input.setKeys(s.keys);
   resize();
 }
@@ -588,6 +669,7 @@ function wire() {
     if (input.pads) timer = setInterval(() => { if (!running && !document.hidden) input.poll(performance.now()); }, 33);
   };
   $('speed').addEventListener('click', () => { setSpeed(speed === 4 ? 1 : speed * 2); $('speed').blur(); });
+  $('autoplay').addEventListener('click', () => { autoSwitch(); $('autoplay').blur(); });
   $('menu-button').addEventListener('click', () => (running ? pause() : 0));
   addEventListener('pointerdown', () => { sound.wake(); }, true);
   addEventListener('keydown', () => sound.wake(), true);

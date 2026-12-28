@@ -25,7 +25,7 @@ const pictures = {};
 for (const f of ['sprites.png', 'kye.svg', 'tiles.svg', 'google.svg', 'discord.svg', 'quicksand.woff2']) pictures[f] = asset(f, read('src/assets/' + f));
 const languages = {};
 for (const { code } of LANGUAGES) if (fs.existsSync(`src/i18n/${code}.json`)) languages[code] = asset(code + '.json', JSON.stringify(JSON.parse(read(`src/i18n/${code}.json`))));
-const files = { languages, sprites: pictures['sprites.png'], levels: asset('levels.txt', read('src/data/levels.txt')) };
+const files = { languages, sprites: pictures['sprites.png'], levels: asset('levels.txt', read('src/data/levels.txt')), goals: asset('goals.json', read('src/data/goals.json')) };
 
 const options = { bundle: true, minify: true, write: false, format: 'iife', target: ['chrome80', 'firefox78', 'safari14'], define: { VERSION: JSON.stringify(version) } };
 files.worker = asset('worker.js', (await build({ ...options, entryPoints: ['src/auto/worker.js'] })).outputFiles[0].text);

@@ -231,6 +231,9 @@ a.b { display: inline-flex; align-items: center; justify-content: center; text-d
 
 #note { white-space: pre-line; position: absolute; left: 0; right: 0; bottom: 24px; width: max-content; max-width: 90vw; margin: 0 auto; padding: 10px 20px; border-radius: 20px; background: #222; color: #fff; text-align: center; opacity: 0; transition: opacity .2s; pointer-events: none; }
 #note.on { opacity: 1; }
+#thinking { position: absolute; left: 0; right: 0; bottom: 24px; width: max-content; max-width: 90vw; margin: 0 auto; padding: 10px 20px; border-radius: 20px; background: #6a3fb5; color: #fff; text-align: center; pointer-events: none; }
+#thinking:empty { padding: 0; }
+#note.on ~ #thinking { display: none; }
 
 @media (max-width: 1000px) { #editor .now { display: none; } }
 @media (max-width: 760px) {
@@ -238,12 +241,15 @@ a.b { display: inline-flex; align-items: center; justify-content: center; text-d
   #editor .count { margin: 0 4px 0 0; }
   .tools { width: 100%; margin-top: 6px; }
   .tools .b { flex: 1; min-width: 0; padding: 8px 2px; margin: 0 2px; }
+  #bar.auto #autoplay span { display: none; } #bar.auto #autoplay svg { margin: 0; }
 }
+@media (min-width: 481px) and (max-width: 760px) { #bar.auto:not(.tight) #autoplay { padding: 0 8px; } }
 @media (max-width: 480px) {
   #bar { padding: 0 8px; }
   #back { width: 40px; padding: 0; justify-content: center; margin-inline-start: 6px; } #back svg { margin: 0; } #back b { display: none; }
   #autoplay { width: 40px; padding: 0; justify-content: center; } #autoplay svg { margin: 0; } #autoplay span { display: none; }
   #menu-button { margin-inline-end: 4px; }
+  #bar.auto #back { display: none; }
   :root:not(:lang(en)) #title h1 { font-size: 17px; letter-spacing: 0; }
   #moves { width: min-content; word-break: keep-all; font-size: 12px !important; line-height: 1.1; text-align: center; }
   #levels .top + .top { flex-wrap: wrap; row-gap: 6px; }
@@ -270,6 +276,8 @@ a.b { display: inline-flex; align-items: center; justify-content: center; text-d
 @media (max-width: 380px) {
   #back { width: 32px; margin-inline-start: 4px; } #back svg { width: 20px; height: 20px; }
   #autoplay { width: 32px; margin-inline-start: 4px; } #autoplay svg { width: 22px; height: 22px; }
+  #speed { min-width: 32px; margin-inline-start: 4px; font-size: 15px; }
+  #bar.auto #time, #bar.auto #moves { margin-inline-start: 4px; padding: 2px; }
   #autoplay:not([hidden]) ~ #diamonds, #autoplay:not([hidden]) ~ #keys { margin: 0 4px; font-size: 18px; } #autoplay:not([hidden]) ~ #keys { margin-inline-start: 0; }
   #autoplay:not([hidden]) ~ #diamonds canvas, #autoplay:not([hidden]) ~ #keys canvas { width: 20px; height: 20px; }
   #autoplay:not([hidden]) ~ #lives i { width: 14px; height: 14px; margin-inline-start: 2px; }
@@ -279,6 +287,7 @@ a.b { display: inline-flex; align-items: center; justify-content: center; text-d
   .tight #time, .tight #moves { margin-inline-start: 4px; padding: 2px 4px; font-size: 15px; }
   .tight #moves { width: min-content; font-size: 10px !important; line-height: 1.1; text-align: center; }
   .tight #back, .tight #autoplay { width: 30px; margin-inline-start: 4px; padding: 0; justify-content: center; } .tight #back b, .tight #autoplay span { display: none; } .tight #back svg, .tight #autoplay svg { width: 20px; height: 20px; margin: 0; }
+  .tight #speed { min-width: 30px; margin-inline-start: 4px; font-size: 14px; }
   .tight #diamonds, .tight #keys { margin: 0 4px !important; font-size: 17px !important; } .tight #keys { margin-inline-start: 0 !important; }
   .tight #diamonds canvas, .tight #keys canvas { width: 20px !important; height: 20px !important; margin-inline-end: 2px; }
   .tight #lives i { width: 14px !important; height: 14px !important; margin-inline-start: 2px; }

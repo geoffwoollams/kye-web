@@ -12,8 +12,8 @@ import * as replays from '../../src/replay.js';
 import { Motion } from '../../src/view/motion.js';
 import { Keys, RIGHT } from '../../src/engine/keys.js';
 import { keyName, isLetter, Input } from '../../src/input.js';
-import { pack as packGame, unpack as unpackGame, sign } from '../../src/auto/sim.js';
-import { Memory, Pilot } from '../../src/auto/planner.js';
+import { pack as packGame, unpack as unpackGame } from '../../src/auto/sim.js';
+import { enter, Guide, Pilot } from '../../src/auto/planner.js';
 import { ALTERED, fingerprint } from '../../src/boards.js';
 import { boardsFile } from '../../tools/boards.mjs';
 import { Store } from '../../src/store.js';
@@ -307,32 +307,32 @@ test('a game played ahead goes as the real one', () => {
 
 // Autoplay on a level, with the inputs of a player.
 // The clock goes by how often it is looked at, so that it is the same on every computer.
-const ticking = () => { let now = 0; return () => (now += 0.4); };
-const autoplay = (level, seed, god, memory, clock = ticking()) => {
+const ticking = () => { let now = 0; return () => (now += 4); };
+const autoplay = (level, seed, god, goals = null, clock = ticking()) => {
   const w = new World(level, replays.seeded(seed)), rec = new replays.Recorder(seed), k = new Keys();
   w.god = !!god;
-  const pilot = new Pilot(unpackGame(structuredClone(packGame(w))), seed, memory, clock);
-  while (!pilot.over) {
-    const steps = pilot.next();
-    for (const way of steps || []) {
-      const bits = way < 0 ? 0 : 1 << way;
-      assert.equal(w.state, 'playing');
-      k.frame(bits, bits);
-      const input = { x: k.x, y: k.y, down: k.down };
-      rec.auto = w.cheated = true;
-      rec.add(input, w);
-      w.step(input);
-    }
-    if (steps && !pilot.won) assert.equal(pilot.sign, sign(w));
+  const steps = new Pilot(unpackGame(structuredClone(packGame(w))), seed, goals, clock).plan();
+  for (const way of steps || []) {
+    const bits = way < 0 ? 0 : 1 << way;
+    assert.equal(w.state, 'playing');
+    k.frame(bits, bits);
+    const input = { x: k.x, y: k.y, down: k.down };
+    rec.auto = w.cheated = true;
+    rec.add(input, w);
+    w.step(input);
   }
-  return { w, rec, won: pilot.won };
+  // It plays only what it knows to the end.
+  assert.equal(w.state, steps ? 'complete' : 'playing');
+  return { w, rec, steps, won: !!steps };
 };
+const rows = (...lines) => Array.from({ length: 20 }, (_, y) => (y === 0 || y === 19 ? '5'.repeat(30) : ('5' + (lines[y - 1] || '')).padEnd(29) + '5'));
+const walled = (...lines) => Array.from({ length: 20 }, (_, y) => (y === 0 || y === 19 ? '5'.repeat(30) : ('5' + (lines[y - 1] || '')).padEnd(29, '5') + '5'));
+const small = (rows, more) => ({ name: '', hint: '', message: '', rows, ...more });
 
 test('Autoplay finishes levels, and its replays play back exactly', () => {
   for (const key of ['first', 'gallery', 'barriers', 'square', 'remote', 'medium2', 'unfinished', 'kye kye']) {
     const { level } = levels.find(l => l.key === key);
-    // One attempt may fail.
-    const { w, rec } = [1, 2, 3, 4].map(seed => () => autoplay(share.clean(level), seed)).reduce((got, next) => (got && got.won ? got : next()), null);
+    const { w, rec } = autoplay(share.clean(level), 1);
     assert.equal(w.state, 'complete', key);
     const r = rec.done(w, key), back = replays.fromCode(replays.toCode(r)), again = new World(back.level, replays.seeded(back.seed)), p = new replays.Player(back);
     assert.deepEqual([back.won, back.cheated, back.auto], [true, true, true]);
@@ -343,17 +343,21 @@ test('Autoplay finishes levels, and its replays play back exactly', () => {
 });
 
 test('Autoplay keeps to the options of a level, and gives up where there is no way', () => {
-  const rows = (...lines) => Array.from({ length: 20 }, (_, y) => (y === 0 || y === 19 ? '5'.repeat(30) : ('5' + (lines[y - 1] || '')).padEnd(29) + '5'));
-  const run = (options, ...lines) => autoplay({ name: '', hint: '', message: '', rows: rows(...lines), ...(options && { options }) }, 3);
-  assert.equal(run({ time: 5 }, 'K    *').w.state, 'complete');
-  assert.equal(run({ time: 3, survive: true }, 'K    E').w.state, 'complete');
-  assert.equal(run({ moves: 5 }, 'K    *').w.state, 'complete');
-  assert.equal(run({ moves: 4 }, 'K    *').won, false);
+  const run = (options, ...lines) => autoplay(small(rows(...lines), options && { options }), 3);
+  assert(run({ time: 5 }, 'K    *').won);
+  assert(run({ time: 3, survive: true }, 'K    E').won);
+  assert(run({ moves: 5 }, 'K    *').won);
+  assert(!run({ moves: 4 }, 'K    *').won);
   // Nothing can leave the board, also where there is no wall at its edge.
   const bare = ['b'.repeat(30), 'KbB*'.padEnd(30), ...Array(16).fill(' '.repeat(30)), 'b'.repeat(28) + '**', 'b'.repeat(30)].map((r, y) => (y === 1 ? ' ' + r.slice(0, 29) : r));
-  assert.equal(autoplay({ name: '', hint: '', message: '', rows: bare }, 1).w.state, 'complete');
-  const shut = run(null, 'K5*', '55');
-  assert.deepEqual([shut.won, shut.w.state], [false, 'playing']);
+  assert(autoplay(small(bare), 1).won);
+  assert(!run(null, 'K5*', '55').won);
+  // It says so at once if there are walls all around, whatever goes on outside of them, and soon if all has been tried.
+  for (const lines of [['K 5  a', ' 55 *', '55'], ['K b5*', '5555']]) {
+    const clock = ticking();
+    assert(!autoplay(small(rows(...lines)), 1, false, null, clock).won);
+    assert(clock() < 20000);
+  }
 });
 
 test('going back gives the game as it was, and its replay is the game without the rest', () => {
@@ -390,42 +394,64 @@ test('going back gives the game as it was, and its replay is the game without th
 });
 
 test('Autoplay gives a life only where that is the way', () => {
-  const rows = (...lines) => Array.from({ length: 20 }, (_, y) => (y === 0 || y === 19 ? '5'.repeat(30) : ('5' + (lines[y - 1] || '')).padEnd(29, '5') + '5'));
   // The sliders take the start as soon as the earth is gone. Then Kye comes back somewhere else, also behind the wall.
-  const play = (memory, ...lines) => { for (let seed = 1; seed < 9; seed++) { const got = autoplay({ name: '', hint: '', message: '', rows: rows(...lines) }, seed, false, memory); if (got.won) return got.w; } return null; };
-  const behind = play(new Memory(), 'Kelllllll', '5 H', '555       ', '555       ', '555      *');
-  assert.equal(behind.state, 'complete');
-  assert(behind.lives < 3);
-  const beside = play(Object.assign(new Memory(), { games: 5 }), 'Kelllllll', '5 H', '5         ', '5         ', '5        *');
-  assert.deepEqual([beside.state, beside.lives], ['complete', 3]);
+  const behind = autoplay(small(walled('Kelllllll', '5 H', '555       ', '555       ', '555      *')), 1), beside = autoplay(small(walled('Kelllllll', '5 H', '5         ', '5         ', '5        *')), 1);
+  assert(behind.won && behind.w.lives < 3);
+  assert(beside.won && beside.w.lives === 3);
 });
 
-test('Autoplay does not stand about, and does not think for ever', () => {
-  const level = key => share.clean(levels.find(l => l.key === key).level);
-  for (const key of ['second', 'diamond', 'pintpot']) {
-    const w = new World(level(key), replays.seeded(4)), clock = ticking(), pilot = new Pilot(unpackGame(structuredClone(packGame(w))), 4, new Memory(), clock), diamonds = w.diamonds;
-    let until = clock(), steps = [];
-    for (let n = 0; n < 3 && !pilot.over; n++) {
-      steps = pilot.next();
-      if (!steps) break;
-      assert(clock() - until < 700, `${key}: stands for ${clock() - until} ms`);
-      until = Math.max(until, clock()) + steps.length * 1000 / 60;
-      if (n === 0) assert(steps.findIndex(way => way >= 0) < 30, key);
-      for (const way of steps) w.step(way < 0 ? { x: 0, y: 0, down: false } : { x: [0, 0, -1, 1][way], y: [1, -1, 0, 0][way], down: true });
-      assert.deepEqual([w.state, w.lives], ['playing', 3], key);
-      assert(w.diamonds <= diamonds);
-      assert.equal(pilot.sign, sign(w));
-    }
-  }
-  // A player's moves and time are not spent on that.
-  for (const options of [{ moves: 40 }, { time: 60 }]) {
-    const w = new World({ ...level('second'), options }, replays.seeded(4)), pilot = new Pilot(unpackGame(structuredClone(packGame(w))), 4, new Memory(), ticking());
-    assert.equal(pilot.stroll(), null);
-  }
-  const memory = new Memory(), clock = ticking();
-  memory.spent = 1e6;
-  assert.equal(autoplay(level('second'), 1, false, memory, clock).won, false);
-  assert(memory.tired && clock() < 5000);
+test('Autoplay knows what each thing is good for', () => {
+  const boards = {
+    'push out of the way': ['     5555555', '   bb     *', 'K    5555555'],
+    'fetch a sticker, pull up, put aside': ['K       s  ', '           ', '           ', '55555 55555', '55555 55555', '55555v55555', '55555 *5555', '5555555555'],
+    'twice': ['K       s  ', '           ', '           ', '55555 55555', '55555 55555', '55555v55555', '55555v55555', '55555 *5555', '5555555555'],
+    'pull out of a corridor': ['        5555555', 'K S      bb   *', '        5555555', '        5555555'],
+    'into a black hole': ['55*55555', 'K bH5555', '55555555'],
+    'pull a black hole aside': ['K   55555555', '    55555555', '  S  H    *5', '    55555555', '    55555555'],
+    'wait for a timer': ['K  }  *', '5555555'],
+    'the door last': ['*   55555', '    55555', 'K  *f   *', '    55555', '55555555'],
+    'turn a slider': ['5555   5555', 'K   l     a', '5555   5555', '55555*55555'],
+    'earth holds rockies': ['5555v55555', '5555v55555', '5555e55555', 'K        *', '5555 55555', '5555 55555', '5555 55555'],
+    'past a monster': ['K                 *', '                   ', '         T         ', '                   ', '                   '],
+  };
+  for (const [name, lines] of Object.entries(boards)) assert(autoplay(small(walled(...lines)), 2).won, name);
+});
+
+test('Autoplay plays so that one can follow it', () => {
+  const { steps, w } = autoplay(small(rows('K    b', '     *', '     *')), 1), at = steps.flatMap((d, n) => (d < 0 ? [] : [n]));
+  assert.equal(at.length, w.moves);
+  for (let n = 1; n < at.length; n++) assert(at[n] - at[n - 1] >= 14);
+  // Time that is short comes first.
+  assert(autoplay(small(rows('K' + ' '.repeat(26) + '*'), { options: { time: 3 } }), 1).won);
+});
+
+test('Autoplay follows the goals of a level, and does without where they do not fit', () => {
+  const lines = ['K  b    *', '', '*'], at = (x, y) => x * 20 + y, level = small(rows(...lines)), w = new World(level, replays.seeded(1));
+  const goals = [{ kind: 'diamond', from: [at(9, 18)], to: -1 }, { kind: 'blocksquare', from: [at(4, 18)], to: at(4, 12) }, { kind: 'diamond', from: [at(1, 16)], to: -1 }], guide = new Guide(goals);
+  assert.equal(guide.look(w, 0), 0);
+  w.put(9, 18, null);
+  assert.equal(guide.look(w, 0), 1);
+  assert(autoplay(level, 1, false, goals).won);
+  // In the middle of a game it goes on where that fits, with what was left out at the end.
+  const sim = unpackGame(structuredClone(packGame(w))), names = () => enter(goals, sim)[0].map(g => g.kind);
+  assert.equal(enter(goals, sim).length, 1);
+  sim.moves = 9;
+  assert.deepEqual(names(), ['blocksquare', 'diamond']);
+  sim.put(4, 12, sim.at(4, 18));
+  sim.put(4, 18, null);
+  assert.deepEqual(names(), ['diamond']);
+  sim.put(9, 18, sim.at(1, 16));
+  assert.deepEqual(names(), ['diamond', 'diamond']);
+  assert(autoplay(level, 1, false, [{ kind: 'twister', from: [at(3, 3)], to: at(4, 4) }]).won);
+  // A diamond before its turn, a slider that only comes past, and a life to give.
+  assert.equal(guide.early(w, 1), 0);
+  w.put(1, 16, null);
+  assert.equal(guide.early(w, 1), 1);
+  const slides = unpackGame(structuredClone(packGame(new World(small(rows('Kr      5', '555555555')), replays.seeded(1))))), there = new Guide([{ kind: 'sliderright', from: [at(2, 18)], to: at(5, 18) }]), stop = new Guide([{ kind: 'sliderright', from: [at(2, 18)], to: at(8, 18) }]);
+  for (let n = 0; n < 200; n++) { slides.step({ x: 0, y: 0, down: false }); assert.equal(there.look(slides, 0), 0); }
+  assert.equal(stop.look(slides, 0), 1);
+  const rooms = new World(small(rows('K   5   *', '555555555')), replays.seeded(1)), life = to => new Guide([{ kind: 'life', from: [at(2, 18)], to }]).look(rooms, 0);
+  assert.deepEqual([life(at(4, 18)), life(at(7, 18))], [1, 0]);
 });
 
 test('hostile replays become harmless', () => {

@@ -19,7 +19,7 @@ import * as i18n from './i18n.js';
 import { t, tn } from './i18n.js';
 import { optionTexts } from './names.js';
 import { Update, goesOn } from './update.js';
-import { Autoplay, ATTEMPTS } from './auto/autoplay.js';
+import { Autoplay } from './auto/autoplay.js';
 
 const $ = id => document.getElementById(id);
 const touch = matchMedia('(pointer: coarse)');
@@ -214,13 +214,12 @@ function load(key) { start({ key, level: levelOf(key), from: '' }); }
 
 function start(next) {
   if (next !== game) left();
-  auto.forget(auto.on);
+  auto.forget();
   game = next;
   const seed = game.replay ? game.replay.seed : replays.newSeed();
   world = new World(game.level, replays.seeded(seed));
   recorder = game.replay ? null : new replays.Recorder(seed);
   player = game.replay ? new replays.Player(game.replay) : null;
-  $('speed').hidden = !player;
   $('stage').classList.toggle('replay', !!player);
   setSpeed(1);
   setStill(false);
@@ -464,7 +463,6 @@ function resume() {
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
   input.release();
   setStill(false);
-  auto.forget(true); // the settings may have changed what can happen
   autoLabel();
   sound.wake();
   wake();
@@ -493,6 +491,7 @@ function goBack() {
 // ---- Autoplay -----------------------------------------------------------------------------------------------------
 
 // One of the cheats: a level it has played in is not kept, whoever finishes it.
+let thinks = 0; // since when
 const autoAllowed = () => app.store.autoplay && !player;
 
 function autoLabel() {
@@ -502,7 +501,12 @@ function autoLabel() {
   b.hidden = !autoAllowed();
   $('bar').classList.toggle('tight', world.locked && !b.hidden);
   b.setAttribute('aria-pressed', on);
-  const slow = auto.slow;
+  $('speed').hidden = !player && !on;
+  $('bar').classList.toggle('auto', on);
+  if (!player && !on && speed > 1) setSpeed(1);
+  // Most of the time it is quick enough that nobody has to be told.
+  if (!auto.thinking) thinks = 0; else thinks ||= performance.now();
+  const slow = thinks > 0 && performance.now() - thinks > 500;
   b.classList.toggle('thinking', slow);
   const said = slow ? t('Autoplay is thinking') : '';
   if ($('thinking').textContent !== said) $('thinking').textContent = said;
@@ -525,17 +529,20 @@ auto.onBroken = () => autoEnd(t('Autoplay does not work in this browser.'));
 // Its next step, or nothing while it is thinking. Kye may still be following the pointer: that ends first.
 function autoStep(pointer) {
   if (world.follow) return { held: 0, pressed: 0, pointer: { ...pointer, toggle: true } };
-  const way = auto.take(world);
+  const way = auto.take(world, game.key);
   if (way) recorder.auto = world.cheated = true;
   return way && { ...way, pointer };
 }
 
-// It sees no way to go on, or has lost: another try, which goes differently.
-function autoAgain() {
-  if (auto.attempt >= ATTEMPTS || auto.tired) return false;
-  auto.attempt++;
-  again();
-  return true;
+// It has found no way: the level is the player's again, just as it stands.
+async function autoStuck() {
+  auto.stop();
+  autoLabel();
+  stop();
+  tell('autoplay_stuck', game.level.name, soFar());
+  const now = world;
+  await ui.ask(t('Autoplay couldn\'t find a solution this time.'), t('You can go on from here, or try the level again.'), [[t('Keep playing'), 'green', true]]);
+  if (world === now) resume();
 }
 
 function pause() {
@@ -575,10 +582,6 @@ function toMenu() {
 
 function ended() {
   if (player) return replayOver();
-  if (auto.on && world.state === 'failed' && auto.attempt < ATTEMPTS && !auto.tired) {
-    tell('level_failed', game.level.name, { reason: world.reason });
-    return autoAgain();
-  }
   auto.stop();
   autoLabel();
   stop();
@@ -657,7 +660,7 @@ function frame(now) {
           const step = autoStep(pointer);
           autoLabel();
           if (!step) {
-            if (auto.hopeless && !autoAgain()) autoEnd(t('Autoplay found no way through this level.'));
+            if (auto.hopeless) autoStuck();
             break;
           }
           ({ held, pressed, pointer } = step);
@@ -667,7 +670,6 @@ function frame(now) {
         recorder.add(now, world);
       }
       world.step(now);
-      if (auto.on) auto.taken(world);
       view.motion.step(world);
       if (world.events.length) events(world.events);
       if (world.state !== 'playing') { ended(); break; }

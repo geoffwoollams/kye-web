@@ -4,7 +4,7 @@ import { World } from '../../src/engine/world.js';
 import { BY_CODE } from '../../src/engine/items.js';
 import { parseLevel, levelText } from '../../src/engine/level.js';
 import { pack, unpack } from '../../src/auto/sim.js';
-import { Memory, Pilot } from '../../src/auto/planner.js';
+import { Pilot } from '../../src/auto/planner.js';
 import * as replays from '../../src/replay.js';
 import * as share from '../../src/share.js';
 
@@ -302,12 +302,12 @@ export function items(test) {
   });
 
   test('Autoplay copes with levels that have the new items', () => {
-    const levels = [...LEVELS.map(l => l.level), wild(1), wild(2), board('K  k  X  P  G  *')];
-    levels.forEach((level, n) => {
+    [...LEVELS.map(l => l.level), board('K  k  X  P  G  *'), wild(1), wild(2)].forEach((level, n) => {
       let now = 0;
-      const w = new World(level, replays.seeded(3)), pilot = new Pilot(unpack(structuredClone(pack(w))), 3, new Memory(), () => (now += 4));
-      for (let k = 0; k < 6 && !pilot.over; k++) for (const d of pilot.next() || []) w.step(d < 0 ? NOTHING : press('UDLR'[d]));
-      assert(['playing', 'complete'].includes(w.state), `level ${n}: ${w.state}`);
+      const w = new World(level, replays.seeded(3)), steps = new Pilot(unpack(structuredClone(pack(w))), 3, null, () => (now += 40)).plan();
+      for (const d of steps || []) w.step(d < 0 ? NOTHING : press('UDLR'[d]));
+      assert.equal(w.state, steps ? 'complete' : 'playing', `level ${n}`);
+      if (n <= LEVELS.length) assert(steps, `level ${n}`);
     });
   });
 }

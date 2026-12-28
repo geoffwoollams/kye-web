@@ -258,11 +258,15 @@ export class Sim extends World {
     return true;
   }
 
-  // Two games with the same number are the same for the player, except for what moves by itself.
+  // Two games with the same number are the same for the player, except for where things are that move by themselves.
   key(place) {
     let key = this.still ^ Math.imul(place + 1, 0x9e3779b1);
-    for (const i of this.thinkers) if (i.kind.forward && this.now - i.moved > REST) key ^= mark(i.px * HEIGHT + i.py, i.kind);
-    return key;
+    let enemies = 0;
+    for (const i of this.thinkers) {
+      if (i.kind.timer || (i.kind.forward && this.now - i.moved > REST)) key ^= mark(i.px * HEIGHT + i.py, i.kind);
+      else if (i.kind.enemy) enemies++;
+    }
+    return key ^ Math.imul(enemies, 0x5bd1e995);
   }
 
   // Kye is somewhere else at once.
@@ -291,8 +295,6 @@ function Copy() {
 }
 Copy.prototype = Sim.prototype;
 
-// Says whether two games are at the same place.
-export const sign = w => [w.elapsed, w.random.state, w.kye.px, w.kye.py, w.diamonds, w.lives].join();
 
 // ---- From one thread to another --------------------------------------------------------------------------------------
 

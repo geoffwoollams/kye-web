@@ -1028,6 +1028,14 @@ jobs.push(['controller', 'chromium', {}, async ({ open }) => {
   assert.equal(await top(page), 'pause');
   await press(0);
   assert.equal(await top(page), 'game');
+  // B closes what Autoplay says when it gives up.
+  await page.evaluate(() => { kye.store.change(() => Object.assign(kye.store.settings, { cheats: true, autoplay: true })); kye.applySettings(); });
+  await play(page, board('K5*', '55'));
+  await page.click('#autoplay');
+  await page.getByRole('dialog').waitFor();
+  await press(1);
+  assert.equal(await top(page), 'game');
+  await page.evaluate(() => { kye.store.change(() => Object.assign(kye.store.settings, { cheats: false, autoplay: false })); kye.applySettings(); });
 }]);
 
 jobs.push(['mouse: step and follow', 'chromium', {}, async ({ open }) => {
@@ -1361,7 +1369,7 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['Autoplay: st
   // It gives up where nothing can be done, and the game is the player's again.
   await play(page, board('K5*', '55'));
   await page.click('#autoplay');
-  await page.waitForFunction(() => /no way through/.test(document.getElementById('note').textContent));
+  await page.click('text="Keep playing"');
   assert.equal(await on(), 'false');
   assert.equal(await top(page), 'game');
   // Another level ends it as well.
@@ -1373,13 +1381,12 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['Autoplay: st
   assert.deepEqual([await on(), await page.evaluate(() => kye.world().moves)], ['false', 0]);
 }]);
 
-// While it thinks nothing moves, and it thinks for long where a diamond is locked in and there is much to push.
-for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['Autoplay: can be stopped while it thinks and between two attempts', engine, engine === 'firefox' ? { hasTouch: true } : { hasTouch: true, viewport: { width: 390, height: 760 } }, async ({ open }) => {
+// While it thinks nothing moves, and it thinks for long where there is much to push and too little room for it.
+const endless = board('K  b  b  b  b  b', '', '  b  b  b  b  b  b', '', 'b  b  b  b  b  b', '', '  b  b  b  b  b', '', 's', '', '', '', '', '', '', ' '.repeat(20) + '55555555', ' '.repeat(20) + ' bb *555', ' '.repeat(20) + '55555555');
+for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['Autoplay: can be stopped while it thinks and while it plays', engine, engine === 'firefox' ? { hasTouch: true } : { hasTouch: true, viewport: { width: 390, height: 760 } }, async ({ open }) => {
   const page = await open(), on = () => page.getAttribute('#autoplay', 'aria-pressed');
   await page.evaluate(() => { kye.store.change(() => Object.assign(kye.store.settings, { cheats: true, autoplay: true })); kye.applySettings(); });
-  // In the second one Kye cannot even walk about.
-  const shut = board('K  b  b  b  b  b', '', '  b  b  b  b  b  b', '', 'b  b  b  b  b  b', '', '  b  b  b  b  b', '', '', '', '', '', '', '', '', ' '.repeat(25) + '555', ' '.repeat(25) + '5*5', ' '.repeat(25) + '555');
-  const tight = board('Kb b  b  b  b  b', 'b', '  b  b  b  b  b  b', '', 'b  b  b  b  b  b', '', '  b  b  b  b  b', '', '', '', '', '', '', '', '', ' '.repeat(25) + '555', ' '.repeat(25) + '5*5', ' '.repeat(25) + '555');
+  const far = board('K' + ' '.repeat(26), ...Array(16).fill(''), ' '.repeat(27) + '*');
   const ways = {
     'its button': () => page.locator('#autoplay').tap(),
     'a key': () => page.keyboard.press('ArrowDown'),
@@ -1397,10 +1404,9 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['Autoplay: ca
     },
   };
   for (const [name, stop] of Object.entries(ways)) for (const later of [false, true]) {
-    await play(page, later ? shut : tight);
-    await page.evaluate(() => { window.game = kye.world(); });
+    await play(page, later ? far : endless);
     await page.locator('#autoplay').tap();
-    if (later) await page.waitForFunction(() => kye.world() !== window.game, null, { timeout: 60000 }); // the next attempt
+    if (later) await page.waitForFunction(() => kye.world().moves > 1);
     else {
       await page.locator('#autoplay.thinking').waitFor();
       assert.equal(await page.textContent('#thinking'), 'Autoplay is thinking');
@@ -1428,7 +1434,7 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['Autoplay: go
     return before;
   };
   // During play, and while it thinks.
-  await play(page, board('K  b  b  b  b  b', '', '  b  b  b  b  b  b', '', '', '', '', '', '', '', '', '', '', '', '', ' '.repeat(25) + '555', ' '.repeat(25) + '5*5', ' '.repeat(25) + '555'));
+  await play(page, board('K' + ' '.repeat(26), ...Array(16).fill(''), ' '.repeat(27) + '*'));
   for (let n = 0; n < 2; n++) {
     await page.click('#autoplay');
     await moved(n ? await moves() : 2);
@@ -1462,7 +1468,7 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['Autoplay: go
 jobs.push(['Autoplay: says that it is thinking, and when it gives up', 'chromium', {}, async ({ open }) => {
   const page = await open(), moves = () => page.evaluate(() => getComputedStyle(document.getElementById('autoplay'), '::after').animationName);
   await page.evaluate(() => { kye.store.change(() => Object.assign(kye.store.settings, { cheats: true, autoplay: true })); kye.applySettings(); });
-  await play(page, board('Kb b  b  b  b  b', 'b', '  b  b  b  b  b  b', '', 'b  b  b  b  b  b', '', '', '', '', '', '', '', '', '', '', ' '.repeat(25) + '555', ' '.repeat(25) + '5*5', ' '.repeat(25) + '555'));
+  await play(page, endless);
   await page.click('#autoplay');
   await page.locator('#autoplay.thinking').waitFor();
   assert.equal(await moves(), 'think');
@@ -1471,10 +1477,69 @@ jobs.push(['Autoplay: says that it is thinking, and when it gives up', 'chromium
   await page.evaluate(() => document.body.classList.remove('calm'));
   await play(page, board('K5*', '55'));
   await page.click('#autoplay');
-  await page.waitForFunction(() => document.getElementById('note').textContent === 'Autoplay found no way through this level.');
+  await page.waitForSelector('text="Autoplay couldn\'t find a solution this time."');
   assert.equal(await page.getAttribute('#autoplay', 'aria-pressed'), 'false');
   assert.equal(await page.locator('#autoplay.thinking').count(), 0);
   assert.equal(await page.evaluate(() => kye.world().state), 'playing');
+}]);
+
+for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['Autoplay: when it finds no way, it says so and leaves the level as it is', engine, {}, async ({ open }) => {
+  const page = await open(), on = () => page.getAttribute('#autoplay', 'aria-pressed'), popup = page.locator('text="Autoplay couldn\'t find a solution this time."');
+  const now = () => page.evaluate(() => { const w = kye.world(); return [w === window.was, w.elapsed, w.moves, w.lives, w.state, w.grid.map(i => i ? i.kind.code : ' ').join('')]; });
+  const keep = () => page.evaluate(() => { window.was = kye.world(); });
+  await page.evaluate(() => { kye.store.change(() => Object.assign(kye.store.settings, { cheats: true, autoplay: true })); kye.applySettings(); });
+  // Somebody has pushed the block into the only way, and lost a life.
+  await play(page, board('        ' + '5'.repeat(20), 'K b     ' + '5'.repeat(20), '           *' + '5'.repeat(16), '5'.repeat(28)));
+  await page.keyboard.press('ArrowDown');
+  await page.waitForFunction(() => kye.world().moves === 1);
+  await page.evaluate(() => { const w = kye.world(), b = w.at(3, 17); w.put(3, 17, null); b.px = 9; b.py = 16; w.put(9, 16, b); w.lives = 2; });
+  await keep();
+  for (const close of [() => page.click('text="Keep playing"'), () => page.keyboard.press('Escape')]) {
+    await page.click('#autoplay');
+    await popup.waitFor();
+    assert.equal(await on(), 'false');
+    const before = await now();
+    assert.deepEqual([before[0], ...before.slice(2, 5)], [true, 1, 2, 'playing']);
+    await page.waitForTimeout(200);
+    assert.deepEqual(await now(), before, 'it stands still');
+    assert.equal(await page.getByRole('dialog').getByRole('button').count(), 1);
+    await close();
+    await until(page, 'game');
+    const after = await now();
+    assert(after[1] - before[1] < 120, 'the time goes on from there');
+    assert.deepEqual([after[0], ...after.slice(2)], [before[0], ...before.slice(2)]);
+    assert.equal(await on(), 'false');
+  }
+  // The player goes on.
+  await page.keyboard.press('ArrowUp');
+  await page.waitForFunction(() => kye.world().moves === 2);
+  // Also where nothing has been done yet.
+  await play(page, board('K5*', '55'));
+  await keep();
+  await page.click('#autoplay');
+  await popup.waitFor();
+  await page.click('text="Keep playing"');
+  await until(page, 'game');
+  assert.deepEqual([(await now())[0], await on()], [true, 'false']);
+}]);
+
+jobs.push(['Autoplay: has the speed button while it plays', 'chromium', {}, async ({ open }) => {
+  const page = await open(), speed = page.locator('#speed'), steps = () => page.evaluate(async () => { const n = kye.world().elapsed; await new Promise(r => setTimeout(r, 1000)); return kye.world().elapsed - n; });
+  await page.evaluate(() => { kye.store.change(() => Object.assign(kye.store.settings, { cheats: true, autoplay: true })); kye.applySettings(); });
+  await play(page, board('K' + ' '.repeat(26), ...Array(16).fill(''), ' '.repeat(27) + '*'));
+  assert.equal(await speed.isVisible(), false);
+  await page.click('#autoplay');
+  await page.waitForFunction(() => kye.world().moves > 1);
+  assert.equal(await speed.textContent(), '1×');
+  const slow = await steps();
+  await speed.click();
+  await speed.click();
+  assert.equal(await speed.textContent(), '4×');
+  assert(await steps() > slow * 2);
+  await page.keyboard.press('ArrowDown');
+  await page.waitForFunction(() => document.getElementById('autoplay').getAttribute('aria-pressed') === 'false');
+  assert.equal(await speed.isVisible(), false);
+  assert(await steps() < 90);
 }]);
 
 for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['events and bug reports', engine, { serviceWorkers: 'block' }, async ({ open, context }) => {
@@ -1507,6 +1572,20 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['events and b
   assert.deepEqual(list.map(e => [e.event, e.level, e.cheats, e.which]), [['level_restarted', 'FIRST', true, 'god'], ['level_started', 'first', true, 'god']]);
   await page.evaluate(() => { kye.world().fail('Test'); });
   assert.deepEqual((await got(1)).map(e => [e.event, e.level, e.reason]), [['level_failed', 'FIRST', 'Test']]);
+  // Autoplay finds no way: Kye is walled in.
+  await page.evaluate(() => {
+    kye.store.change(() => Object.assign(kye.store.settings, { god: false, autoplay: true }));
+    kye.applySettings();
+    kye.playKey('first');
+    const w = kye.world(), wall = w.grid.find(i => i && i.kind.wall), { px, py } = w.kye;
+    for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!w.at(px + x, py + y)?.kind.wall) w.put(px + x, py + y, Object.assign(Object.create(Object.getPrototypeOf(wall)), wall, { px: px + x, py: py + y }));
+  });
+  await got(1);
+  await page.click('#autoplay');
+  await page.click('text="Keep playing"');
+  assert.deepEqual((await got(1)).map(e => [e.event, e.level]), [['autoplay_stuck', 'FIRST']]);
+  await page.evaluate(() => { kye.store.change(() => { kye.store.settings.autoplay = false; }); kye.applySettings(); kye.toMenu(); });
+  await got(1);
   // Levels from elsewhere and tests in the editor are not counted.
   await play(page, board('K*'));
   await page.keyboard.press('r');
@@ -1742,6 +1821,17 @@ async function tour(page, say, look) {
   await page.evaluate(() => { kye.store.settings.autoplay = true; kye.applySettings(); });
   await page.locator('#autoplay').waitFor();
   await look('game-autoplay');
+  await page.evaluate(rows => { kye.store.settings.back = true; kye.applySettings(); kye.play({ name: 'Test', hint: 'hint', message: '', rows, options: { moves: 99 } }, 'link'); }, endless);
+  await page.click('#autoplay');
+  await page.locator('#autoplay.thinking').waitFor();
+  await look('game-thinking');
+  await page.click('#autoplay');
+  await page.evaluate(() => { delete kye.store.settings.back; kye.applySettings(); });
+  await page.evaluate(rows => kye.play({ name: 'Test', hint: 'hint', message: '', rows }, 'link'), board('K5*', '55'));
+  await page.click('#autoplay');
+  await page.getByRole('dialog').waitFor();
+  await look('autoplay-gives-up');
+  await escape();
   // The bar at its fullest.
   await page.evaluate(() => {
     kye.store.settings.back = innerWidth >= 360;

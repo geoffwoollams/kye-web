@@ -18,7 +18,7 @@ const mark = (cell, kind) => marks[cell * KIND_LIST.length + NUMBER.get(kind)];
 
 const moves = kind => !!(kind.forward || kind.enemy || kind.timer);
 const PLAIN = ['level', 'clock', 'times', 'kinds', 'now', 'nextMove', 'firstDelay', 'rawX', 'rawY', 'follow', 'lastAuto', 'god', 'endless', 'cheated', 'count', 'dead', 'lives', 'allLives', 'limit',
-  'survive', 'maxMoves', 'moves', 'sight', 'elapsed', 'state', 'reason', 'running', 'startX', 'startY', 'hasDiamonds', 'diamonds'];
+  'survive', 'maxMoves', 'moves', 'sight', 'elapsed', 'state', 'reason', 'running', 'startX', 'startY', 'hasDiamonds', 'diamonds', 'spare'];
 
 // Without a sticker on the board nothing that only lies there does anything in its turn, and it needs no copy until it moves.
 const nothing = new Set(KIND_LIST.filter(kind => kind.stickable && !(kind.forward || kind.enemy || kind.auto || kind.blackhole || kind.timer || kind.sploder || kind.stickerUD || kind.stickerLR)));
@@ -33,6 +33,7 @@ export class Room {
     this.cells = new Int16Array(CELLS);
     this.from = new Int8Array(CELLS);
     this.at = new Int32Array(CELLS);
+    this.steps = new Int16Array(CELLS);
     this.stamp = this.size = 0;
   }
 
@@ -55,6 +56,12 @@ export class Room {
     return this.size = tail;
   }
 
+  // steps[n]: how far cells[n] is.
+  count() {
+    const { cells, from, steps } = this, far = Room.far;
+    for (let n = 0; n < this.size; n++) { const c = cells[n]; steps[n] = far[c] = n === 0 ? 0 : far[c - SIDES[from[c]]] + 1; }
+  }
+
   // The directions from Kye to a cell.
   path(cell) {
     const out = [];
@@ -65,6 +72,8 @@ export class Room {
   // The same number for every place in the same room.
   get corner() { let least = CELLS; for (let n = 0; n < this.size; n++) if (this.cells[n] < least) least = this.cells[n]; return least; }
 }
+
+Room.far = new Int16Array(CELLS);
 
 // Whether a monster in a cell can get to where Kye can.
 const den = new Int32Array(CELLS), dens = new Int16Array(CELLS);
@@ -186,10 +195,27 @@ export class Sim extends World {
     if (item.kind.contact) item.alive = true;
   }
 
+  // spare: how many lives may be given for coming back somewhere else. The next death after that ends it.
   kill() {
+    if (this.spare > 0 && this.lives > 1) {
+      this.spare--;
+      this.lives--;
+      this.resetKye();
+    } else this.end();
+  }
+
+  end() {
     this.lives = 0;
     this.running = false;
     this.state = 'dead';
+  }
+
+  resetKye() {
+    const spot = this.freeSpot(this.startX, this.startY);
+    if (spot === null) { this.end(); return; } // the level would start again
+    this.countDiamonds();
+    this.move(spot[0], spot[1], this.kye);
+    this.running = true;
   }
 
   copy() {
@@ -281,6 +307,7 @@ export function unpack(data) {
   const base = new World(data.level, seeded(1)), w = new Copy();
   for (const name of PLAIN) w[name] = name in data.plain ? data.plain[name] : base[name];
   w.random = seeded(data.random);
+  w.spare = 0;
   w.grid = new Array(CELLS).fill(null);
   w.still = 0;
   w.lazy = false;

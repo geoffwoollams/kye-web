@@ -65,6 +65,7 @@
   "{n} حركة",
   "{n} حركة"
  ],
+ "Autoplay is thinking": "اللعب التلقائي يفكّر",
  "Autoplay does not work in this browser.": "لا يعمل اللعب التلقائي في هذا المتصفح.",
  "Paused": "متوقفة مؤقتاً",
  "Resume": "استئناف",
@@ -154,6 +155,7 @@
  "God mode": "وضع الحصانة",
  "Nothing kills Kye. Times are not kept.": "لا شيء يقضي على Kye. لا تُسجَّل الأوقات.",
  "Adds a button that takes the game back. A level in which it was used does not count as finished.": "يضيف زراً يعيد اللعبة إلى الوراء. المستوى الذي يُستخدم فيه هذا الزر لا يُحتسب مكتملاً.",
+ "Autoplay (experimental)": "لعب تلقائي (تجريبي)",
  "Adds a button that plays the level by itself. A level it has played in does not count as finished.": "يضيف زراً يلعب المستوى من تلقاء نفسه. المستوى الذي يشارك فيه اللعب التلقائي لا يُحتسب مكتملاً.",
  "No key": "بلا مفتاح",
  "Press a key": "يُرجى ضغط مفتاح",

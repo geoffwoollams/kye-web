@@ -59,6 +59,7 @@
     "{n} хода",
     "{n} ходов"
   ],
+  "Autoplay is thinking": "Автопилот думает",
   "Autoplay does not work in this browser.": "Автопилот не работает в этом браузере.",
   "Paused": "Пауза",
   "Resume": "Продолжить",
@@ -145,6 +146,7 @@
   "God mode": "Режим бога",
   "Nothing kills Kye. Times are not kept.": "Kye ничто не убьёт. Время не засчитывается.",
   "Adds a button that takes the game back. A level in which it was used does not count as finished.": "Добавляет кнопку, которая возвращает игру назад. Уровень, на котором её использовали, не считается пройденным.",
+  "Autoplay (experimental)": "Автопилот (экспериментальный)",
   "Adds a button that plays the level by itself. A level it has played in does not count as finished.": "Добавляет кнопку, которая сама проходит уровень. Уровень, на котором играл автопилот, не считается пройденным.",
   "No key": "Нет клавиши",
   "Press a key": "Нажмите клавишу",

@@ -57,6 +57,7 @@
     "{n} coup",
     "{n} coups"
   ],
+  "Autoplay is thinking": "L'autopilote réfléchit",
   "Autoplay does not work in this browser.": "L'autopilote ne fonctionne pas dans ce navigateur.",
   "Paused": "En pause",
   "Resume": "Reprendre",
@@ -142,6 +143,7 @@
   "God mode": "Invincibilité",
   "Nothing kills Kye. Times are not kept.": "Rien ne tue Kye. Les temps ne comptent pas.",
   "Adds a button that takes the game back. A level in which it was used does not count as finished.": "Ajoute un bouton qui fait revenir le jeu en arrière. Un niveau où il a été utilisé ne compte pas comme terminé.",
+  "Autoplay (experimental)": "Autopilote (expérimental)",
   "Adds a button that plays the level by itself. A level it has played in does not count as finished.": "Ajoute un bouton qui joue le niveau tout seul. Un niveau où l'autopilote a joué ne compte pas comme terminé.",
   "No key": "Aucune touche",
   "Press a key": "Appuyez sur une touche",

@@ -55,6 +55,7 @@
   "{n} move": [
     "{n} 步"
   ],
+  "Autoplay is thinking": "自动游玩正在思考",
   "Autoplay does not work in this browser.": "自动游玩无法在这个浏览器中使用。",
   "Paused": "已暂停",
   "Resume": "继续",
@@ -139,6 +140,7 @@
   "God mode": "无敌模式",
   "Nothing kills Kye. Times are not kept.": "什么都伤不了 Kye。不记录时间。",
   "Adds a button that takes the game back. A level in which it was used does not count as finished.": "添加一个可以让游戏后退的按钮。用过这个按钮的关卡不算完成。",
+  "Autoplay (experimental)": "自动游玩（实验性）",
   "Adds a button that plays the level by itself. A level it has played in does not count as finished.": "添加一个可以自动玩关卡的按钮。用过自动游玩的关卡不算完成。",
   "No key": "未设按键",
   "Press a key": "请按一个键",

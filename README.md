@@ -27,7 +27,7 @@ Kye is a puzzle game by Colin Garbutt from 1992. You are the green circle. Colle
 | Touch | Swipe and hold, tap for one step, or the buttons on the screen | |
 | Controller | Stick or direction pad | Start menu, Y restarts |
 
-The keys can be changed in the settings. There you also find the sound volume and less movement on the screen. Cheats are there too: all levels open, unlimited lives and god mode.
+The keys can be changed in the settings. There you also find the sound volume and less movement on the screen. Cheats are there too: all levels open, unlimited lives, god mode, a button that goes back 10 seconds, and Autoplay, an experiment that plays the level by itself.
 
 Replays are under Levels. A link from somebody else is opened in the browser, or with Open there, which also takes the `.kyereplay` files of earlier versions.
 

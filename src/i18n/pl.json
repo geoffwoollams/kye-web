@@ -59,6 +59,7 @@
     "{n} ruchy",
     "{n} ruchów"
   ],
+  "Autoplay is thinking": "Autopilot myśli",
   "Autoplay does not work in this browser.": "Autopilot nie działa w tej przeglądarce.",
   "Paused": "Pauza",
   "Resume": "Wznów",
@@ -145,6 +146,7 @@
   "God mode": "Tryb boga",
   "Nothing kills Kye. Times are not kept.": "Nic nie zabije Kye. Czasy się nie liczą.",
   "Adds a button that takes the game back. A level in which it was used does not count as finished.": "Dodaje przycisk, który cofa grę. Poziom, na którym go użyto, nie liczy się jako ukończony.",
+  "Autoplay (experimental)": "Autopilot (eksperymentalny)",
   "Adds a button that plays the level by itself. A level it has played in does not count as finished.": "Dodaje przycisk, który sam gra na danym poziomie. Poziom, na którym grał autopilot, nie liczy się jako ukończony.",
   "No key": "Brak klawisza",
   "Press a key": "Naciśnij klawisz",

@@ -493,7 +493,10 @@ function autoLabel() {
   const b = $('autoplay'), on = auto.on;
   b.hidden = !autoAllowed();
   b.setAttribute('aria-pressed', on);
-  b.classList.toggle('thinking', auto.thinking);
+  const slow = auto.slow;
+  b.classList.toggle('thinking', slow);
+  const said = slow ? t('Autoplay is thinking') : '';
+  if ($('thinking').textContent !== said) $('thinking').textContent = said;
 }
 
 function autoSwitch() {
@@ -520,7 +523,7 @@ function autoStep(pointer) {
 
 // It sees no way to go on, or has lost: another try, which goes differently.
 function autoAgain() {
-  if (auto.attempt >= ATTEMPTS) return false;
+  if (auto.attempt >= ATTEMPTS || auto.tired) return false;
   auto.attempt++;
   again();
   return true;
@@ -563,7 +566,7 @@ function toMenu() {
 
 function ended() {
   if (player) return replayOver();
-  if (auto.on && world.state === 'failed' && auto.attempt < ATTEMPTS) {
+  if (auto.on && world.state === 'failed' && auto.attempt < ATTEMPTS && !auto.tired) {
     tell('level_failed', game.level.name, { reason: world.reason });
     return autoAgain();
   }

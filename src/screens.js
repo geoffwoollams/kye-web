@@ -2,7 +2,7 @@ import * as ui from './ui.js';
 import { h, button, fill } from './ui.js';
 import { drawIcon, drawSmall } from './view/view.js';
 import { parseLevel } from './engine/level.js';
-import { DEFAULT_KEYS, isLetter } from './input.js';
+import { DEFAULT_KEYS } from './input.js';
 import { NAMES, machine } from './account.js';
 import { PER_SKIP, CHEATS } from './store.js';
 import * as share from './share.js';
@@ -167,21 +167,12 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); install = e; 
 
 export function showSettings(app) {
   let endKey = () => {}; // stops waiting for a key
-  const held = new Set(), extra = { open: false, taps: [], show() {} };
-  const make = () => { endKey(); return settingsScreen(app, end => { endKey = end; }, extra); };
-  // A and P held together show Autoplay, as do five quick taps on the heading Cheats.
-  const both = e => {
-    if (!document.getElementById('settings')) { for (const type of types) removeEventListener(type, both); return; }
-    for (const letter of ['A', 'P']) if (isLetter(e, letter)) { if (e.type === 'keydown') held.add(letter); else held.delete(letter); }
-    if (held.size === 2) extra.show();
-  };
-  const types = ['keydown', 'keyup'];
-  for (const type of types) addEventListener(type, both);
+  const make = () => { endKey(); return settingsScreen(app, end => { endKey = end; }); };
   ui.open(make(), { back: () => { endKey(); ui.close(); }, make });
 }
 
 // waits: is told how to stop waiting for a key.
-function settingsScreen(app, waits, extra) {
+function settingsScreen(app, waits) {
   const s = app.store.settings;
   const set = (name, value) => {
     app.store.change(() => { if (value === undefined) delete s[name]; else s[name] = value; });
@@ -191,32 +182,15 @@ function settingsScreen(app, waits, extra) {
   const choose = (name, now, options) => h('select', { onchange: e => set(name, e.target.value) }, options.map(([v, text]) => h('option', { value: v, selected: v === now }, text)));
 
   const check = (name, title, small) => row(title, small, h('input', { type: 'checkbox', checked: !!s[name], onchange: e => {
-    // Autoplay can be seen without the main switch, and needs it.
-    for (const one of name === 'autoplay' && e.target.checked && !s.cheats ? ['cheats', name] : [name]) {
-      set(one, e.target.checked || undefined);
-      if (one === 'cheats' && !s.autoplay && !s.back && !CHEATS.some(c => s[c])) continue; // the main switch alone changes nothing
-      app.account.report(e.target.checked ? 'cheats_enabled' : 'cheats_disabled', { reason: { cheats: 'main switch', unlock: 'unlock all levels', lives: 'unlimited lives', god: 'god mode', back: 'go back', autoplay: 'autoplay' }[one] });
-    }
-    showCheats();
+    set(name, e.target.checked || undefined);
+    cheats.hidden = !s.cheats;
+    if (name === 'cheats' && !s.autoplay && !s.back && !CHEATS.some(c => s[c])) return; // the main switch alone changes nothing
+    app.account.report(e.target.checked ? 'cheats_enabled' : 'cheats_disabled', { reason: { cheats: 'main switch', unlock: 'unlock all levels', lives: 'unlimited lives', god: 'god mode', back: 'go back', autoplay: 'autoplay' }[name] });
   } }));
   const cheats = h('div', { id: 'cheats', hidden: !s.cheats },
     check('unlock', t('Unlock all levels'), ''), check('lives', t('Unlimited lives'), t('Times are not kept.')), check('god', t('God mode'), t('Nothing kills Kye. Times are not kept.')),
-    check('back', t('Go back 10 seconds'), t('Adds a button that takes the game back. A level in which it was used does not count as finished.')));
-  const main = check('cheats', t('Enable cheats'), ''), autoplay = check('autoplay', t('Autoplay'), t('Adds a button that plays the level by itself. A level it has played in does not count as finished.'));
-  const showCheats = () => {
-    main.querySelector('input').checked = !!s.cheats;
-    cheats.hidden = !s.cheats;
-    autoplay.hidden = !extra.open && !(s.cheats && s.autoplay);
-  };
-  showCheats();
-  extra.show = () => {
-    if (extra.open) return;
-    extra.open = true;
-    showCheats();
-    autoplay.scrollIntoView({ block: 'center' });
-    autoplay.querySelector('input').focus({ preventScroll: true });
-  };
-  const tapped = e => { extra.taps = [...extra.taps.filter(at => e.timeStamp - at < 2000), e.timeStamp]; if (extra.taps.length > 4) extra.show(); };
+    check('back', t('Go back 10 seconds'), t('Adds a button that takes the game back. A level in which it was used does not count as finished.')),
+    check('autoplay', t('Autoplay (experimental)'), t('Adds a button that plays the level by itself. A level it has played in does not count as finished.')));
 
   let endKey = () => {};
   waits(() => endKey());
@@ -285,7 +259,7 @@ function settingsScreen(app, waits, extra) {
       install && button(t('Install the game'), 'green', () => { install.prompt(); install = null; })),
     h('h3', {}, t('Keys')), keyRows,
     button(t('Use the standard keys'), 'grey', () => { set('keys', undefined); drawKeys(); }),
-    h('h3', { onclick: tapped }, t('Cheats')), main, cheats, autoplay,
+    h('h3', {}, t('Cheats')), check('cheats', t('Enable cheats'), ''), cheats,
     h('h3', {}, t('Progress')),
     h('p', { class: 'soft' }, app.account.user ? t('Best times are kept in this browser and in your account.') : t('Best times are kept in this browser.')),
     !app.account.user && button(t('Erase progress'), 'orange', async () => {

@@ -57,6 +57,7 @@
     "{n} paso",
     "{n} pasos"
   ],
+  "Autoplay is thinking": "El autopiloto está pensando",
   "Autoplay does not work in this browser.": "El autopiloto no funciona en este navegador.",
   "Paused": "En pausa",
   "Resume": "Continuar",
@@ -142,6 +143,7 @@
   "God mode": "Invencibilidad",
   "Nothing kills Kye. Times are not kept.": "Nada mata a Kye. Los tiempos no cuentan.",
   "Adds a button that takes the game back. A level in which it was used does not count as finished.": "Agrega un botón que hace retroceder el juego. Un nivel en el que se haya usado no cuenta como completado.",
+  "Autoplay (experimental)": "Autopiloto (experimental)",
   "Adds a button that plays the level by itself. A level it has played in does not count as finished.": "Agrega un botón que juega el nivel por sí solo. Un nivel en el que haya jugado el autopiloto no cuenta como completado.",
   "No key": "Sin tecla",
   "Press a key": "Presiona una tecla",

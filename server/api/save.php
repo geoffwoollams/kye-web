@@ -36,8 +36,8 @@ run('POST', static function (): void {
                 $id .= $letters[random_int(0, strlen($letters) - 1)];
             }
             query(
-                'INSERT INTO saved_replays (id, hash, level_key, name, time_ms, won, cheated, created_at, replay) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                [$id, $hash, $head['key'], $name, $head['ms'], (int) $head['won'], (int) $head['cheated'], time(), $text],
+                'INSERT INTO saved_replays (id, hash, level_key, board, name, time_ms, won, cheated, created_at, replay) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [$id, $hash, $head['key'], $head['board'], $name, $head['ms'], (int) $head['won'], (int) $head['cheated'], time(), $text],
             );
         }
         query('INSERT IGNORE INTO saved_by (replay_id, player) VALUES (?, ?)', [$id, $player]);

@@ -1,6 +1,8 @@
 // Progress as a short text for the cookie: base64url of
 //   version, last level + 1, then for each finished or skipped level: distance to the one before, time in 1/100 s, 0 if skipped
-// as numbers of 7 bits a byte. The level numbers are the order of the built-in levels.
+// as numbers of 7 bits a byte. The level numbers are the order of the built-in levels. Times on the present board of an altered level
+// follow after a distance of FAR and a 0: the number of the level, the board (8 bytes), the time. Earlier versions of the game stop there.
+const FAR = 1000000;
 const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
 export function encode(bytes) {
@@ -25,24 +27,32 @@ export function decode(text) {
   return out;
 }
 
-// best: { key: milliseconds }, skipped: a list of keys
-export function pack(best, last, keys, skipped = []) {
+// best: { key: milliseconds }, skipped: a list of keys, boards: { 'key@board': milliseconds }
+export function pack(best, last, keys, skipped = [], boards = {}) {
   const bytes = [1];
   const number = v => { while (v > 127) { bytes.push(v & 127 | 128); v = Math.floor(v / 128); } bytes.push(v); };
   number(keys.indexOf(last) + 1);
+  const hundredths = ms => Math.min(0x7fffffff, Math.max(1, Math.ceil(ms / 10)));
   let before = -1;
   keys.forEach((key, n) => {
     const done = best[key] > 0;
     if (!done && !skipped.includes(key)) return;
     number(n - before - 1);
-    number(done ? Math.min(0x7fffffff, Math.max(1, Math.ceil(best[key] / 10))) : 0);
+    number(done ? hundredths(best[key]) : 0);
     before = n;
+  });
+  Object.keys(boards).forEach((name, n) => {
+    if (!n) { number(FAR); number(0); }
+    const at = name.lastIndexOf('@');
+    number(keys.indexOf(name.slice(0, at)));
+    for (let i = at + 1; i < name.length; i += 2) bytes.push(parseInt(name.substr(i, 2), 16));
+    number(hundredths(boards[name]));
   });
   return encode(bytes);
 }
 
 export function unpack(text, keys) {
-  const bytes = decode(text || ''), best = {}, skipped = [];
+  const bytes = decode(text || ''), best = {}, skipped = [], boards = {};
   if (!bytes || bytes[0] !== 1) return null;
   let at = 1;
   const number = () => {
@@ -61,12 +71,19 @@ export function unpack(text, keys) {
     while (at < bytes.length) {
       n += number() + 1;
       const time = number() * 10;
+      if (n >= FAR) {
+        while (at < bytes.length) {
+          const key = keys[number()], board = bytes.slice(at, at += 8).map(b => (b + 256).toString(16).slice(1)).join(''), ms = number() * 10;
+          if (key && ms) boards[`${key}@${board}`] = ms;
+        }
+        break;
+      }
       if (n >= keys.length || time > 0x7fffffff) break;
       if (time) best[keys[n]] = time;
       else skipped.push(keys[n]);
     }
-    return { best, skipped, last: keys[last - 1] || null };
+    return { best, skipped, boards, last: keys[last - 1] || null };
   } catch (e) {
-    return { best, skipped, last: null }; // whatever could be read is kept
+    return { best, skipped, boards, last: null }; // whatever could be read is kept
   }
 }

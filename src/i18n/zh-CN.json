@@ -32,6 +32,7 @@
   "Replay: lost after {time}, with cheats": "回放：玩了 {time} 后失败，使用了金手指",
   "Replay: completed in {time}": "回放：用时 {time} 过关",
   "Replay: lost after {time}": "回放：玩了 {time} 后失败",
+  "This level has changed since this replay was made.": "这个关卡在这段回放录制之后有过改动。",
   "This is not the level as it is in the game.": "这个关卡与游戏中的不一样。",
   "End of the replay": "回放结束",
   "It went differently from when it was played. It may come from another version of the game.": "回放的过程和当时玩的不一样。它可能来自其他版本的游戏。",

@@ -15,6 +15,16 @@ run('GET', static function (): void {
     foreach (query('SELECT level_key, best_ms, updated_at FROM progress WHERE user_id = ? ORDER BY level_key', [$userId]) as $row) {
         $levels[$row['level_key']] = ['best_ms' => $row['best_ms'], 'updated' => $date($row['updated_at'])];
     }
+    // The best time of an altered level is the one on its present board, if there is one. The fastest on any board is beside it.
+    foreach (require __DIR__ . '/lib/boards.php' as $key => $boards) {
+        $now = $levels["$key@$boards[0]"] ?? null;
+        foreach ($boards as $board) {
+            unset($levels["$key@$board"]);
+        }
+        if ($now !== null) {
+            $levels[$key] = $now + ['on_any_board' => $levels[$key] ?? $now];
+        }
+    }
     $skipped = [];
     foreach (query('SELECT level_key, created_at FROM skips WHERE user_id = ? ORDER BY level_key', [$userId]) as $row) {
         $skipped[$row['level_key']] = $date($row['created_at']);

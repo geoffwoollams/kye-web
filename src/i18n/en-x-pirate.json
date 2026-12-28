@@ -32,6 +32,7 @@
  "Replay: lost after {time}, with cheats": "Replay: lost after {time}, with cheats",
  "Replay: completed in {time}": "Replay: completed in {time}",
  "Replay: lost after {time}": "Replay: lost after {time}",
+ "This level has changed since this replay was made.": "This level has changed since this replay was made, arr.",
  "This is not the level as it is in the game.": "This ain't the level as it be in the game.",
  "End of the replay": "End o' the replay",
  "It went differently from when it was played. It may come from another version of the game.": "It went differently from when it was played. It may hail from another version o' the game.",

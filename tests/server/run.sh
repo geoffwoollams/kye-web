@@ -28,6 +28,7 @@ docker build -q -t "$image" "$here" >/dev/null || exit 1
 
 # The site: the server part as it is uploaded, and a few stand-ins for the game's files.
 mkdir -p "$work/site/game/assets" "$work/log" "$work/sql"
+"$top/tests/node.sh" "$here/links.mjs" > "$work/links.json" || exit 1
 cp -r "$top/server/api" "$work/site/game/api"
 echo '<h1>another page</h1>' > "$work/site/index.html"
 echo '<h1>the game</h1>' > "$work/site/game/index.html"
@@ -84,7 +85,7 @@ docker run -d --name "$id-db" --network "$id" --network-alias db -e MARIADB_ROOT
 docker run -d --name "$id-provider" --network "$id" --network-alias provider -e PHP_CLI_SERVER_WORKERS=12 \
 	-v "$here:/t:ro" "$image" php -S 0.0.0.0:8080 /t/provider.php >/dev/null || exit 1
 docker run -d --name "$id-php" --network "$id" --network-alias php \
-	-v "$work/site:/srv:ro" -v "$work/log:/log" -v "$here:/t:ro" "$image" >/dev/null || exit 1
+	-v "$work/site:/srv:ro" -v "$work/log:/log" -v "$here:/t:ro" -v "$work/links.json:/links.json:ro" "$image" >/dev/null || exit 1
 docker run -d --name "$id-web" --network "$id" --network-alias example.com \
 	-v "$work/site:/srv:ro" -v "$work/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 >/dev/null || exit 1
 
@@ -113,7 +114,7 @@ report $? 'unit.php'
 
 client() {
 	docker run --rm --name "$id-client" --network "$id" -e ROOT_PASSWORD \
-		-v "$here:/t:ro" -v "$work/site:/srv:ro" -v "$work/log:/log:ro" "$image" php /t/client.php "$1"
+		-v "$here:/t:ro" -v "$work/site:/srv:ro" -v "$work/log:/log:ro" -v "$work/links.json:/links.json:ro" "$image" php /t/client.php "$1"
 	report $? "client.php $1"
 }
 client main

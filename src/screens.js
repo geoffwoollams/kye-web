@@ -21,7 +21,7 @@ export function showLevels(app) {
   const { store, keys } = app, list = h('div', { class: 'inner' }), watched = new Set(replays.kept().map(r => r.key));
   const rows = keys.map((key, n) => {
     const text = app.levels[key], a = text.indexOf('\n'), title = text.slice(0, a), hint = text.slice(a + 1, text.indexOf('\n', a + 1));
-    const open = store.unlocked(key), best = store.best[key], picture = map();
+    const open = store.unlocked(key), best = store.time(key), picture = map();
     const row = h('div', { class: 'level' + (open ? '' : ' locked') },
       h('button', { type: 'button', 'aria-disabled': open ? null : 'true', onclick: () => (store.unlocked(key) ? app.playKey(key) : ui.note(t('This level opens when you have finished the one before it.'))) },
         h('span', { class: 'n' }, String(n + 1)), picture,

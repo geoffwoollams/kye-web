@@ -84,18 +84,19 @@ CREATE TABLE bug_reports (
     KEY open_ones (done, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- The fastest replays of each level, one for each player.
+-- The fastest replays of each board of a level, one for each player.
 CREATE TABLE replays (
     id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     level_key  VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    board      CHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '' COMMENT 'Fingerprint of the board, as in lib/boards.php',
     player     BINARY(16) NOT NULL COMMENT 'Keyed hash of the number of the browser',
     best_ms    INT UNSIGNED NOT NULL,
     created_at INT UNSIGNED NOT NULL,
-    hidden     TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '1: taken out, and no other of this player is kept for the level',
+    hidden     TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '1: taken out, and no other of this player is kept for the board',
     replay     MEDIUMTEXT CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     PRIMARY KEY (id),
-    UNIQUE KEY one_each (level_key, player),
-    KEY fastest (level_key, hidden, best_ms)
+    UNIQUE KEY one_each (level_key, player, board),
+    KEY fastest (level_key, board, hidden, best_ms)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- The replays that players save, for short links to them.
@@ -103,6 +104,7 @@ CREATE TABLE saved_replays (
     id         CHAR(10) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     hash       BINARY(32) NOT NULL COMMENT 'SHA-256 of the replay',
     level_key  VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'Empty: not a built-in level',
+    board      CHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '' COMMENT 'As in replays',
     name       VARCHAR(64) NOT NULL COMMENT 'Of the level',
     time_ms    INT UNSIGNED NOT NULL,
     won        TINYINT UNSIGNED NOT NULL,

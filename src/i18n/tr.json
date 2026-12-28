@@ -32,6 +32,7 @@
   "Replay: lost after {time}, with cheats": "Tekrar: {time} sonra kaybedildi, hileyle",
   "Replay: completed in {time}": "Tekrar: {time} sürede tamamlandı",
   "Replay: lost after {time}": "Tekrar: {time} sonra kaybedildi",
+  "This level has changed since this replay was made.": "Bu bölüm, bu tekrar kaydedildikten sonra değişti.",
   "This is not the level as it is in the game.": "Bu bölüm, oyundaki hâliyle aynı değil.",
   "End of the replay": "Tekrarın sonu",
   "It went differently from when it was played. It may come from another version of the game.": "Oynandığı zamankinden farklı gitti. Oyunun başka bir sürümünden olabilir.",

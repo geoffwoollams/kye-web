@@ -32,6 +32,7 @@
   "Replay: lost after {time}, with cheats": "รี⁠เพลย์: แพ้หลังจาก {time} โดยใช้สูตรโกง",
   "Replay: completed in {time}": "รี⁠เพลย์: ผ่านด่านใน {time}",
   "Replay: lost after {time}": "รี⁠เพลย์: แพ้หลังจาก {time}",
+  "This level has changed since this replay was made.": "ด่านนี้เปลี่ยนไปแล้วตั้งแต่บันทึกรี⁠เพลย์นี้",
   "This is not the level as it is in the game.": "ด่านนี้ไม่เหมือนกับด่านที่อยู่ในเกม",
   "End of the replay": "จบรี⁠เพลย์",
   "It went differently from when it was played. It may come from another version of the game.": "ผลออกมาต่างจากตอนที่เล่นจริง รี⁠เพลย์นี้อาจมาจากเกมเวอร์ชันอื่น",

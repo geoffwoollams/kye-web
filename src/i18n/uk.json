@@ -32,6 +32,7 @@
   "Replay: lost after {time}, with cheats": "Повтор: програш через {time}, із читами",
   "Replay: completed in {time}": "Повтор: пройдено за {time}",
   "Replay: lost after {time}": "Повтор: програш через {time}",
+  "This level has changed since this replay was made.": "Цей рівень змінився відтоді, як було записано цей повтор.",
   "This is not the level as it is in the game.": "Цей рівень відрізняється від того, що є в грі.",
   "End of the replay": "Кінець повтору",
   "It went differently from when it was played. It may come from another version of the game.": "Усе пішло інакше, ніж під час гри. Можливо, повтор походить з іншої версії гри.",

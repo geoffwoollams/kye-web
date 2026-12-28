@@ -32,6 +32,7 @@
   "Replay: lost after {time}, with cheats": "リプレイ：{time} で失敗、チート使用",
   "Replay: completed in {time}": "リプレイ：{time} でクリア",
   "Replay: lost after {time}": "リプレイ：{time} で失敗",
+  "This level has changed since this replay was made.": "このリプレイが作られたあと、このステージは変更されました。",
   "This is not the level as it is in the game.": "このステージは、ゲームに入っているものとは違います。",
   "End of the replay": "リプレイ終了",
   "It went differently from when it was played. It may come from another version of the game.": "プレイしたときとは違う展開になりました。別のバージョンのゲームのリプレイかもしれません。",

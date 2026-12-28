@@ -438,6 +438,16 @@ $a = $phone->post('sync.php', ['levels' => new stdClass(), 'last' => ['key' => '
 check('a date in the future becomes now', $a['key'] === 'zoo' && $a['at'] >= $now && $a['at'] < $now + 600000, $a);
 $a = $phone->post('sync.php', ['levels' => new stdClass(), 'last' => ['key' => 'nope', 'at' => $now]]);
 check('an unknown last level is skipped', $a->status === 200 && $a->json()['last']['key'] === 'zoo');
+// The time on the present board of an altered level is beside the fastest on any board, which is all that an earlier version of the game knows.
+['first' => $boards] = require '/srv/game/api/lib/boards.php';
+$a = $b->post('sync.php', ['levels' => ["first@$boards[0]" => 8000, "first@$boards[1]" => 5000, 'first@0123456789abcdef' => 5, 'second@c9e062854f11e6be' => 5, 'nonsense@' . $boards[0] => 5]])->json()['levels'];
+check('a time for each board', array_diff_key($a, $merged['levels']) == ["first@$boards[0]" => 8000, "first@$boards[1]" => 5000] && $a['first'] === 5000, $a);
+$a = $phone->post('sync.php', ['levels' => ['first' => 1000]])->json()['levels'];
+check('an earlier version of the game does not bring the old time back', $a["first@$boards[0]"] === 8000 && $a['first'] === 1000, $a);
+$a = $b->get('export.php')->json()['levels'];
+check('the download has the time on the present board', $a['first']['best_ms'] === 8000 && $a['first']['on_any_board']['best_ms'] === 1000 && array_keys($a) == ['2', 'first', 'second', 'zoo'], $a);
+sql("DELETE FROM progress WHERE level_key LIKE 'first@%'");
+sql("UPDATE progress SET best_ms = 5000 WHERE level_key = 'first'");
 check('another player sees none of it', $other->post('sync.php', ['levels' => new stdClass()])->body === '{"levels":{},"skipped":[],"last":null}');
 $a = $other->post('sync.php', ['levels' => new stdClass(), 'skipped' => ['zoo', 'nonsense', 'zoo', 'first']]);
 check('skipped levels are kept, once each', $a->status === 200 && $a->json()['skipped'] === ['zoo', 'first'], $a->body);
@@ -718,9 +728,12 @@ check('the longest report', $guest->post('report.php', ['message' => str_repeat(
 echo "# Replays\n";
 fresh_limits();
 $count_up = static function (int $v): string { $s = ''; while ($v > 127) { $s .= chr($v % 128 + 128); $v = intdiv($v, 128); } return $s . chr($v); };
-$replay = static function (string $key, int $steps, int $flags = 1, string $input = "\x05\xff\x7f", int $version = 1) use ($count_up): string {
+$links = array_column(json_decode(file_get_contents('/links.json'), true), 1, 0);
+$board = array_column(json_decode(file_get_contents('/links.json'), true), 2, 0);
+$replay = static function (string $key, int $steps, int $flags = 1, string $input = "\x05\xff\x7f", int $version = 1, ?string $level = null) use ($count_up, $links): string {
+    $level = base64_decode(strtr($links[$level ?? $key] ?? $links['second'], '-_', '+/'));
     $s = chr($version) . chr($flags) . "\0\0\0\x07" . $count_up($steps) . $count_up(1790000000);
-    foreach (['3.1.0016', $key, 'the level as in a link, which is longer than this'] as $part) { $s .= $count_up(strlen($part)) . $part; }
+    foreach (['3.1.0016', $key, $level] as $part) { $s .= $count_up(strlen($part)) . $part; }
     return rtrim(strtr(base64_encode($s . $input), '+/', '-_'), '=');
 };
 $send = static fn(int $who, string $text) => $guest->post('replay.php', ['pid' => md5((string) $who), 'replay' => $text], $own);
@@ -742,12 +755,25 @@ $send(12, $replay('first', 30));
 check('one that was taken out does not come back', $times('hidden = 1') === [1000] && $times()[0] === 10000, $times());
 $rows = number('SELECT COUNT(*) FROM replays');
 foreach (['lost' => $replay('first', 60, 0), 'with cheats' => $replay('first', 60, 3), 'by Autoplay' => $replay('first', 60, 7), 'by Autoplay and nothing about cheats' => $replay('first', 60, 5), 'an unknown level' => $replay('nonsense', 60), 'no input' => $replay('first', 60, 1, ''), 'too little input' => $replay('first', 60, 1, "\x05\x0a"), 'input cut off' => $replay('first', 60, 1, "\x25\x01"), 'no steps' => $replay('first', 0),
-    'another format' => $replay('first', 60, 1, 'x', 2), 'cut off' => substr($replay('first', 60), 0, 60), 'too long' => $replay('first', 60, 1, str_repeat('x', 46000)), 'nonsense' => str_repeat('_', 500), 'other characters' => $replay('first', 60) . '%'] as $what => $text) {
+    'another format' => $replay('first', 60, 1, 'x', 2), 'cut off' => substr($replay('first', 60), 0, 60), 'too long' => $replay('first', 60, 1, str_repeat('x', 46000)), 'nonsense' => str_repeat('_', 500), 'other characters' => $replay('first', 60) . '%', 'another level under this name' => $replay('first', 60, 1, "\x05\xff\x7f", 1, 'second')] as $what => $text) {
     check("refused: $what", is_error($a = $send(50, $text), 400, 'bad-request'), $a);
 }
 foreach (['{}', '{"pid":5,"replay":[]}', json_encode(['pid' => 'x', 'replay' => $replay('first', 60)])] as $i => $body) {
     check("replay $i is refused", is_error($a = $guest->post('replay.php', $body, $own), 400, 'bad-request'), $a);
 }
+
+$before = static fn(int $steps) => $replay('first', $steps, 1, "\x05\xff\x7f", 1, 'first before');
+$of = static fn(string $which) => array_column(sql('SELECT best_ms FROM replays WHERE level_key = ? AND board = ? AND hidden = 0 ORDER BY best_ms', ['first', $board[$which]]), 0);
+$now = $of('first');
+$send(3, $before(120));
+$send(12, $before(180)); // taken out only on the board as it is now
+$send(3, $before(240));
+check('a player has a replay on each board of a level', $of('first before') === [2000, 3000] && $of('first') === $now && count($now) === 9, $of('first before'));
+for ($i = 1; $i <= 12; $i++) {
+    $send(100 + $i, $before(600 + 60 * $i));
+}
+check('the ten fastest stay for each board', $of('first before') === [2000, 3000, ...range(11000, 18000, 1000)] && $of('first') === $now, $of('first before'));
+sql('DELETE FROM replays WHERE board = ?', [$board['first before']]);
 
 $own_post = static fn(int $who, string $path, array $data) => $guest->post($path, ['pid' => md5((string) $who)] + $data, $own);
 $saved = static fn(string $id) => $guest->get("saved.php?id=$id");
@@ -756,7 +782,7 @@ $a = $own_post(1, 'save.php', ['replay' => $mine, 'name' => " F\u{202e}IRST\n<b>
 $id = $a->json()['id'] ?? '';
 check('a replay is saved under a short number', $a->status === 200 && preg_match('/^[A-Za-z0-9]{10}$/D', $id) === 1, $a);
 check('it comes back as it was', $saved($id)->json() === ['replay' => $mine], $saved($id));
-check('what is known about it', sql("SELECT level_key, name, time_ms, won, cheated FROM saved_replays") === [['first', 'F IRST <b>', 12950, 1, 0]], sql("SELECT level_key, name, time_ms, won, cheated FROM saved_replays"));
+check('what is known about it', sql("SELECT level_key, board, name, time_ms, won, cheated FROM saved_replays") === [['first', $board['first'], 'F IRST <b>', 12950, 1, 0]], sql("SELECT level_key, name, time_ms, won, cheated FROM saved_replays"));
 check('the same one by the same and by another player', $own_post(1, 'save.php', ['replay' => $mine])->json() === ['id' => $id] && $own_post(2, 'save.php', ['replay' => $mine])->json() === ['id' => $id]
     && number('SELECT COUNT(*) FROM saved_replays') === 1 && number('SELECT COUNT(*) FROM saved_by') === 2);
 $ids = array_map(static fn(string $text) => $own_post(1, 'save.php', ['replay' => $text])->json()['id'] ?? '', [$replay('', 60, 0), $replay('move it, fella', 60, 7)]);

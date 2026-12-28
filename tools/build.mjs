@@ -5,8 +5,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { LANGUAGES } from '../src/i18n.js';
+import { writeBoards } from './boards.mjs';
 
 process.chdir(path.join(import.meta.dirname, '..'));
+writeBoards();
 const version = String(fs.readFileSync('src/version.txt')).trim(); // the day it was put online
 const read = f => fs.readFileSync(f);
 const out = new Map();

@@ -12,6 +12,13 @@ run('POST', static function (): void {
     clean_up();
 
     $known = array_fill_keys(require __DIR__ . '/lib/levels.php', true);
+    // Of altered levels there is also a time for each board, as 'key@board'. The one under the key alone is the fastest on any board.
+    $timed = $known;
+    foreach (require __DIR__ . '/lib/boards.php' as $key => $boards) {
+        foreach (count($boards) > 1 ? $boards : [] as $board) {
+            $timed["$key@$board"] = true;
+        }
+    }
     $body = body();
     if (!(($body->levels ?? null) instanceof \stdClass)) {
         throw new Fail(400, 'bad-request');
@@ -21,7 +28,7 @@ run('POST', static function (): void {
         if (!is_int($ms) || $ms < 1 || $ms > 0x7fffffff) {
             throw new Fail(400, 'bad-request');
         }
-        if (isset($known[$key])) {
+        if (isset($timed[$key])) {
             $times[$key] = $ms;
         }
     }

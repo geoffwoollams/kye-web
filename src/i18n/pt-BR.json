@@ -32,6 +32,7 @@
   "Replay: lost after {time}, with cheats": "Replay: fase perdida após {time}, com trapaças",
   "Replay: completed in {time}": "Replay: fase concluída em {time}",
   "Replay: lost after {time}": "Replay: fase perdida após {time}",
+  "This level has changed since this replay was made.": "Esta fase mudou desde que este replay foi feito.",
   "This is not the level as it is in the game.": "Esta fase não está igual à que vem no jogo.",
   "End of the replay": "Fim do replay",
   "It went differently from when it was played. It may come from another version of the game.": "O resultado foi diferente de quando a fase foi jogada. O replay pode ter vindo de outra versão do jogo.",

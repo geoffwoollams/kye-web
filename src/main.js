@@ -9,7 +9,8 @@ import { Store, readUnitySave, chosenLanguage, PER_SKIP } from './store.js';
 import { Account, NAMES, machine } from './account.js';
 import * as ui from './ui.js';
 import { h, button, fill } from './ui.js';
-import { fromLink, toLink, clean } from './share.js';
+import { fromLink, clean } from './share.js';
+import { ALTERED, fingerprint } from './boards.js';
 import * as replays from './replay.js';
 import { showResult } from './result.js';
 import { showLevels, showSettings, showHelp, showAccount } from './screens.js';
@@ -108,7 +109,7 @@ async function prepare(words) {
   }
   await words;
   app.sheet = sheet;
-  app.store = new Store(app.keys);
+  app.store = new Store(app.keys, Object.fromEntries(Object.keys(ALTERED).map(key => [key, boardOf(key)])));
   app.account = new Account(app.store);
   view = new View(canvas, sheet);
   drawIcon($('diamonds').firstElementChild, sheet, 'diamond', 32);
@@ -202,6 +203,7 @@ function accountChanged() {
 // ---- Levels -------------------------------------------------------------------------------------------------------
 
 const levelOf = key => parseLevel(app.levels[key]);
+const boardOf = key => fingerprint(clean(levelOf(key)));
 
 function load(key) { start({ key, level: levelOf(key), from: '' }); }
 
@@ -313,10 +315,9 @@ function watch(replay) {
   ui.closeAll();
   start({ key: null, level: replay.level, from: 'replay', replay });
   resume();
-  const own = app.keys.includes(replay.key) && app.levels[replay.key];
-  const other = replay.key && (!own || toLink(clean(parseLevel(own))) !== toLink(replay.level));
+  const own = app.keys.includes(replay.key), changed = own && boardOf(replay.key) !== fingerprint(replay.level);
   // On a phone the bar has no room for the cheats.
-  const notes = [replay.cheated && replayText(replay), other && t('This is not the level as it is in the game.')].filter(Boolean);
+  const notes = [replay.cheated && replayText(replay), changed && t('This level has changed since this replay was made.'), replay.key && !own && t('This is not the level as it is in the game.')].filter(Boolean);
   if (notes.length) ui.note(notes.join('\n'));
 }
 
@@ -584,7 +585,7 @@ function ended() {
     time = ui.time(ms);
     if (world.cheated) note = t('Time not kept, because cheats were used');
     else if (game.key) {
-      const before = app.store.best[game.key], finished = app.store.finished, better = app.store.finish(game.key, ms);
+      const before = app.store.timeNow(game.key), finished = app.store.finished, better = app.store.finish(game.key, ms);
       app.account.later();
       record = better && !!before;
       earned = app.store.finished > finished && app.store.finished % PER_SKIP === 0;

@@ -14,6 +14,9 @@ import { Keys, RIGHT } from '../../src/engine/keys.js';
 import { keyName, isLetter, Input } from '../../src/input.js';
 import { pack as packGame, unpack as unpackGame, sign } from '../../src/auto/sim.js';
 import { Memory, Pilot } from '../../src/auto/planner.js';
+import { ALTERED, fingerprint } from '../../src/boards.js';
+import { boardsFile } from '../../tools/boards.mjs';
+import { Store } from '../../src/store.js';
 
 const text = fs.readFileSync(path.join(import.meta.dirname, '../../src/data/levels.txt'), 'utf8').replace(/^=/, '');
 const levels = text.split('\n=').map(t => ({ key: t.slice(0, t.indexOf('\n')), level: parseLevel(t.slice(t.indexOf('\n') + 1)) }));
@@ -80,7 +83,9 @@ test('progress survives the cookie, and all levels fit in one', () => {
     for (const k of keys) if (Math.random() < run / 300) best[k] = 10 * Math.ceil(Math.random() ** 3 * 9e6);
     const last = Math.random() < 0.2 ? null : keys[Math.floor(Math.random() * keys.length)];
     const skipped = keys.filter(k => !best[k] && Math.random() < 0.1);
-    assert.deepEqual(unpack(pack(best, last, keys, skipped), keys), { best, skipped, last });
+    assert.deepEqual(unpack(pack(best, last, keys, skipped), keys), { best, skipped, boards: {}, last });
+    const boards = Object.fromEntries(keys.filter(() => Math.random() < 0.02).map(k => [`${k}@${fingerprint({ rows: [k] })}`, 10 * Math.ceil(Math.random() * 9e6)]));
+    assert.deepEqual(unpack(pack(best, last, keys, skipped, boards), keys), { best, skipped, boards, last });
   }
   const all = pack(Object.fromEntries(keys.map(k => [k, 3.6e6])), keys[511], keys); // an hour each
   assert(all.length < 3800, all.length + ' characters');
@@ -203,6 +208,73 @@ test('replays of earlier versions end as they did', () => {
     assert.deepEqual([r.key, r.steps, r.won, r.auto], [old.key, steps, state === 'complete', false]);
     assert.equal(replays.toCode(r), old.code);
   }
+});
+
+test('the server knows the board of every level, and those it had before', () => {
+  assert.equal(fs.readFileSync(path.join(import.meta.dirname, '../../server/api/lib/boards.php'), 'utf8'), boardsFile(), 'run the build');
+  const level = share.clean(levels[0].level), board = fingerprint(level);
+  assert.equal(fingerprint({ ...level, name: 'Another', hint: '', message: '' }), board, 'only what is played counts');
+  assert.notEqual(fingerprint({ ...level, options: { time: 90 } }), board);
+  const old = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'replays.json'), 'utf8')).filter(r => r.key === 'first').map(r => fingerprint(replays.fromCode(r.code).level));
+  assert.deepEqual([...new Set(old)], [ALTERED.first[0]], 'the replays from before the first level was altered');
+});
+
+test('the best time of an altered level is the one on its present board', () => {
+  const [level, other] = keys, board = 'e'.repeat(16), name = `${level}@${board}`;
+  let cookie = '';
+  const items = new Map(), was = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.assign(globalThis, { location: { pathname: '/', protocol: 'https:' }, addEventListener() {}, localStorage: { getItem: k => (items.has(k) ? items.get(k) : null), setItem: (k, v) => items.set(k, v), removeItem: k => items.delete(k) },
+    document: { get cookie() { return cookie; }, set cookie(v) { cookie = v.split(';')[0]; } } });
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {} });
+  const open = (now = { [level]: board }) => new Store(keys, now);
+  // An earlier version of the game only knows the times without a board, and writes what it knows.
+  const earlier = (ms, k = level) => {
+    const s = JSON.parse(items.get('kye'));
+    s.best = Object.fromEntries(Object.entries(s.best).filter(([k]) => keys.includes(k)));
+    s.best[k] = Math.min(ms, s.best[k] || Infinity);
+    items.set('kye', JSON.stringify(s));
+    cookie = 'kye_p=' + pack(s.best, level, keys);
+  };
+  let s = open({});
+  s.finish(level, 1000);
+  s = open();
+  assert.deepEqual([s.finished, s.timeNow(level), s.time(level), s.unlocked(other)], [1, undefined, 1000, true], 'it stays finished');
+  assert.equal(s.finish(level, 5000), true, 'the first one counts, also when it is slower');
+  assert.deepEqual([s.finished, s.time(level)], [1, 5000]);
+  assert.deepEqual([s.finish(level, 6000), s.time(level), s.finish(level, 4000), s.time(level)], [false, 5000, true, 4000]);
+  earlier(500);
+  assert.equal(open().time(level), 4000, 'after an earlier version in another tab');
+  s.refresh();
+  assert.equal(s.time(level), 4000);
+  // What an account sends back, of an earlier version too.
+  assert.equal(s.merge({ [level]: 300, ['nonsense@' + board]: 5, [level + '@x']: 5 }), true);
+  assert.deepEqual([s.time(level), Object.keys(s.boards)], [4000, [name]]);
+  s.merge({ [name]: 3000 });
+  s.write();
+  assert.equal(s.time(level), 3000);
+  // Either copy alone is enough.
+  const kept = new Map(items);
+  items.clear();
+  s = open();
+  assert.deepEqual([s.time(level), s.best[level]], [3000, 300], 'back from the cookie');
+  for (const [k, v] of kept) items.set(k, v);
+  cookie = '';
+  assert.equal(open().time(level), 3000, 'back from local storage');
+  // Altered once more: the times until then are old.
+  s = open({ [level]: 'f'.repeat(16) });
+  assert.deepEqual([s.timeNow(level), s.time(level), s.finished], [undefined, 300, 1]);
+  // A new player is finished for earlier versions too.
+  s.clear();
+  assert.deepEqual([open().time(level), open().finished, items.has('kye_boards')], [undefined, 0, false]);
+  s = open();
+  s.finish(level, 7000);
+  assert.deepEqual([JSON.parse(items.get('kye')).best, s.time(level)], [{ [level]: 7000 }, 7000]);
+  // Erased by an earlier version: nothing comes back.
+  items.set('kye', JSON.stringify({ ...JSON.parse(items.get('kye')), best: {}, age: 'other' }));
+  cookie = '';
+  assert.deepEqual([open().time(level), s.refresh(), s.time(level)], [undefined, undefined, undefined]);
+  for (const k of ['location', 'addEventListener', 'localStorage', 'document']) delete globalThis[k];
+  Object.defineProperty(globalThis, 'navigator', was);
 });
 
 // A slider that lies still counts its time only when it is needed again.

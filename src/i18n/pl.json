@@ -32,6 +32,7 @@
   "Replay: lost after {time}, with cheats": "Powtórka: przegrana po {time}, z kodami",
   "Replay: completed in {time}": "Powtórka: ukończono w {time}",
   "Replay: lost after {time}": "Powtórka: przegrana po {time}",
+  "This level has changed since this replay was made.": "Ten poziom zmienił się od czasu nagrania tej powtórki.",
   "This is not the level as it is in the game.": "Ten poziom różni się od tego, który jest w grze.",
   "End of the replay": "Koniec powtórki",
   "It went differently from when it was played. It may come from another version of the game.": "Przebieg był inny niż podczas gry. Powtórka może pochodzić z innej wersji gry.",

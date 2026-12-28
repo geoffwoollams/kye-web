@@ -694,6 +694,60 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['replays: sav
   assert.match(await bad.textContent('#note'), /does not hold a replay/);
 }]);
 
+// A win on the first level as it was until 28 December 2026.
+const { code: before } = JSON.parse(fs.readFileSync(path.join(root, 'tests/unit/replays.json'), 'utf8')).filter(r => r.key === 'first').pop();
+for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['an altered level: old replays and times', engine, { hasTouch: true, viewport: { width: 390, height: 760 }, serviceWorkers: 'block' }, async ({ open }) => {
+  const page = await open('#replay=' + before), changed = 'This level has changed since this replay was made.';
+  const said = p => p.locator('#note.on', { hasText: changed });
+  await said(page).waitFor();
+  await until(page, 'replay-over');
+  assert.match(await page.textContent('#replay-over'), /completed in 00:02/);
+  assert.doesNotMatch(await page.textContent('#replay-over'), /differently/);
+  assert.deepEqual(await best(page), {});
+  await page.waitForFunction(() => !document.querySelector('#note.on'), null, { timeout: 6000 });
+  // The kept list and a file.
+  await page.click('text="Save replay"');
+  await page.click('#replay-over >> text="Levels"');
+  await page.click('#levels >> text="Replays"');
+  await page.locator('#replays .level button').first().click();
+  await said(page).waitFor();
+  await page.evaluate(() => kye.toMenu());
+  await page.click('[data-go=levels]');
+  await page.click('#levels >> text="Open"');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('text=Choose a file')]);
+  await chooser.setFiles({ name: 'FIRST.kyereplay', mimeType: 'text/plain', buffer: Buffer.from(`KYR_${before}_KYR\n`) });
+  await until(page, 'game');
+  await said(page).waitFor();
+
+  // A time from before: the level stays finished, and the first win counts, though it is slower.
+  await page.evaluate(() => { kye.toMenu(); localStorage.setItem('kye', JSON.stringify({ ...JSON.parse(localStorage.getItem('kye')), best: { first: 50 } })); });
+  await page.reload();
+  await page.waitForFunction(() => window.kye && kye.store && kye.store.imported && document.getElementById('level-name').textContent);
+  const list = async () => {
+    await page.click('[data-go=levels]');
+    const time = await page.locator('.level .time').first().textContent();
+    assert.equal(await page.locator('.level:not(.locked)').count(), 2);
+    await page.evaluate(() => kye.toMenu());
+    return time;
+  };
+  const old = await list();
+  await finishFirst(page);
+  assert.doesNotMatch(await page.textContent('#complete .time'), /best/i);
+  const ms = await page.evaluate(() => kye.store.time('first'));
+  assert(ms > 50);
+  assert.deepEqual(await best(page), { first: 50 });
+  await page.click('#complete >> text="Save replay"');
+  await page.evaluate(() => kye.toMenu());
+  assert.notEqual(await list(), old);
+  // Its own replay is of the level as it is.
+  await page.evaluate(() => { document.getElementById('note').classList.remove('on'); document.getElementById('note').textContent = ''; });
+  await page.click('[data-go=levels]');
+  await page.click('#levels >> text="Replays"');
+  await page.locator('#replays .level button').first().click();
+  await watching(page);
+  assert.equal(await page.textContent('#note'), '');
+}]);
+
 jobs.push(['levels: the outline is whole', 'chromium', {}, async ({ open }) => {
   const page = await open();
   await page.click('[data-go=levels]');

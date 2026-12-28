@@ -69,6 +69,17 @@ foreach ([2048, 3072, 4096] as $bits) {
     $check("a $bits bit key is read right", trim($pem) === trim($key['key']));
 }
 
+require "$api/lib/replay.php";
+$links = json_decode(file_get_contents('/links.json'), true);
+$boards = require "$api/lib/boards.php";
+$wrong = array_filter($links, static fn(array $l): bool => level_board((string) b64url_decode($l[1])) !== $l[2] || (isset($boards[$l[0]]) && $boards[$l[0]][0] !== $l[2]));
+$check('the board of every level is the same here as in the game', count($links) > 512 && count(array_unique(array_column($links, 2))) > 500 && $wrong === []);
+$check('the same levels in both lists', array_map(strval(...), array_keys($boards)) === require "$api/lib/levels.php");
+$check('the level before is known', $boards['first'][1] === $links[1][2]);
+foreach (['x', "\x01", "\x03\n\n\n", "\x01a\nb\nc\n", "\x01\n\n\n" . str_repeat(' ', 599), "\x01\n\n\n" . str_repeat(' ', 599) . "\xff", "\x02\n\n\n" . str_repeat(' ', 600), "\x01\n\n\n\xff5\xff5\xff5\xff5\xff5"] as $i => $level) {
+    $check("no board in broken level $i", level_board($level) === '');
+}
+
 $source = '';
 foreach ([...glob("$api/*.php"), ...glob("$api/lib/*.php")] as $file) {
     $source .= file_get_contents($file);

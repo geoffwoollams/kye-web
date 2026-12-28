@@ -32,6 +32,7 @@
  "Replay: lost after {time}, with cheats": "إعادة عرض: خسارة بعد {time}، مع الغش",
  "Replay: completed in {time}": "إعادة عرض: اكتمل في {time}",
  "Replay: lost after {time}": "إعادة عرض: خسارة بعد {time}",
+ "This level has changed since this replay was made.": "تغيّر هذا المستوى منذ تسجيل هذه الإعادة.",
  "This is not the level as it is in the game.": "هذا المستوى ليس كما هو في اللعبة.",
  "End of the replay": "نهاية الإعادة",
  "It went differently from when it was played. It may come from another version of the game.": "جرت الإعادة بشكل مختلف عن اللعب الأصلي. ربما تكون من إصدار آخر من اللعبة.",

@@ -75,7 +75,7 @@ export class Account {
     return r.json();
   }
 
-  // Sends everything and takes over what the account has. The lower time of each level is kept on both sides,
+  // Sends everything and takes over what the account has. The lower time of each level and board is kept on both sides,
   // so it doesn't matter how often this happens or which device is first.
   sync() {
     if (!this.user) return Promise.resolve(false);
@@ -86,8 +86,8 @@ export class Account {
         do {
           this.more = false;
           this.own();
-          const { best, last, skipped } = this.store;
-          const r = await this.post('sync', { levels: best, skipped, last: last && last.at ? last : null });
+          const { best, boards, last, skipped } = this.store;
+          const r = await this.post('sync', { levels: { ...best, ...boards }, skipped, last: last && last.at ? last : null });
           this.store.change(() => {
             const now = this.store.last;
             this.store.merge(r.levels, r.skipped);

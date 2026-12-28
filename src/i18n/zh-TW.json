@@ -32,6 +32,7 @@
   "Replay: lost after {time}, with cheats": "重播：玩了 {time} 後失敗，使用了金手指",
   "Replay: completed in {time}": "重播：花 {time} 過關",
   "Replay: lost after {time}": "重播：玩了 {time} 後失敗",
+  "This level has changed since this replay was made.": "這個關卡在這段重播錄製之後有過更動。",
   "This is not the level as it is in the game.": "這個關卡和遊戲裡的不一樣。",
   "End of the replay": "重播結束",
   "It went differently from when it was played. It may come from another version of the game.": "重播的過程和當初玩的時候不同，可能是來自其他版本的遊戲。",

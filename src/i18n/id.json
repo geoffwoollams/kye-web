@@ -32,6 +32,7 @@
   "Replay: lost after {time}, with cheats": "Replay: kalah setelah {time}, dengan cheat",
   "Replay: completed in {time}": "Replay: selesai dalam {time}",
   "Replay: lost after {time}": "Replay: kalah setelah {time}",
+  "This level has changed since this replay was made.": "Level ini telah berubah sejak replay ini dibuat.",
   "This is not the level as it is in the game.": "Level ini tidak sama dengan yang ada di dalam game.",
   "End of the replay": "Akhir replay",
   "It went differently from when it was played. It may come from another version of the game.": "Jalannya berbeda dari saat dimainkan. Mungkin replay ini berasal dari versi game yang lain.",

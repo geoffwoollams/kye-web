@@ -36,6 +36,7 @@
   {"text":"Replay: lost after {time}, with cheats","note":"Line under the level's name while a replay runs: the player lost. {time}: 01:30."},
   {"text":"Replay: completed in {time}","note":"Line under the level's name while a replay runs. {time}: 01:30."},
   {"text":"Replay: lost after {time}","note":"Line under the level's name while a replay runs: the player lost. {time}: 01:30."},
+  {"text":"This level has changed since this replay was made.","note":"Message while a replay runs: the level in the game is no longer the one that was played in the replay."},
   {"text":"This is not the level as it is in the game.","note":"Message: the level in this replay is not the same as the game's level of that name."},
   {"text":"End of the replay","note":"Heading."},
   {"text":"It went differently from when it was played. It may come from another version of the game.","note":"It: the replay that has just been shown."},

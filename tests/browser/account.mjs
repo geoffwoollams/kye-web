@@ -90,6 +90,16 @@ async function all(kind) {
   await a.reload();
   assert.equal(await a.page.textContent('#level-name'), await b.page.evaluate(k => kye.levelOf(k).name, keys[5]), 'goes on after the highest level of both devices');
 
+  // The first level was altered. A device with an earlier version of the game sends its old time: it shows nowhere here.
+  const shown = d => d.page.evaluate(() => kye.store.time('first'));
+  await b.page.evaluate(() => kye.account.post('sync', { levels: { first: 1000 }, skipped: [], last: null }));
+  both.first = 1000;
+  await a.sync();
+  await b.sync();
+  assert.deepEqual([await a.best(), await b.best(), await shown(a), await shown(b)], [both, both, 4000, 4000]);
+  const file = await (await a.context.request.get(HOME + 'api/export.php')).json();
+  assert.deepEqual([file.levels.first.best_ms, file.levels.first.on_any_board.best_ms, Object.keys(file.levels).length], [4000, 1000, 5]);
+
   // A skip used on one device is used on the other.
   const skips = d => d.page.evaluate(() => [kye.store.skips, kye.store.skipped]);
   assert.deepEqual([await skips(a), await skips(b)], [[1, []], [1, []]]);
@@ -164,7 +174,9 @@ async function all(kind) {
   // A saved replay gets a short link from the server, which opens in another browser and goes with the replay.
   await e.page.evaluate(() => { kye.toMenu(); kye.playKey('first'); });
   await e.page.waitForTimeout(250);
-  for (let n = 0; n < 12 && await e.page.evaluate(() => kye.world().state !== 'complete'); n++) { await e.page.keyboard.press('ArrowRight'); await e.page.waitForTimeout(100); }
+  await e.page.keyboard.down('ArrowDown');
+  await e.page.waitForFunction(() => kye.world().state !== 'playing', null, { timeout: 15000 });
+  await e.page.keyboard.up('ArrowDown');
   await e.page.click('#complete >> text="Save replay"');
   await e.page.waitForFunction(() => JSON.parse(localStorage.getItem('kye_replays'))[0].id);
   const code = await e.page.evaluate(() => JSON.parse(localStorage.getItem('kye_replays'))[0]);

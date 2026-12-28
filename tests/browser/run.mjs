@@ -50,11 +50,16 @@ const until = async (page, id) => page.waitForFunction(want => { const all = [..
 // A replay of the first level is so short that it may be over by now.
 const watching = page => page.waitForFunction(() => ['game', 'replay-over'].includes(([...document.querySelectorAll('.screen')].filter(e => !e.hidden).pop() || { id: 'game' }).id));
 const best = page => page.evaluate(() => kye.store.best);
-// The first level: the diamond is beside Kye.
+// The first level: the diamond is at the bottom, straight below Kye.
+const down = async page => {
+  await page.keyboard.down('ArrowDown');
+  await page.waitForFunction(() => !kye.world || kye.world().state !== 'playing', null, { timeout: 15000 }).catch(() => {});
+  await page.keyboard.up('ArrowDown');
+};
 const finishFirst = async page => {
   await page.evaluate(() => kye.playKey(kye.keys[0]));
   await page.waitForTimeout(250);
-  for (const key of ['ArrowRight', 'ArrowRight', 'ArrowRight']) { if (await top(page) !== 'game') break; await page.keyboard.press(key); await page.waitForTimeout(80); }
+  await down(page);
   await until(page, 'complete');
 };
 
@@ -282,7 +287,7 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['a new versio
   await page.waitForTimeout(300);
   assert.equal(await shownVersion(page), 'old', 'not in the middle of a level');
   assert.equal(await top(page), 'game');
-  for (let n = 0; n < 3 && await top(page) === 'game'; n++) { await page.keyboard.press('ArrowRight'); await page.waitForTimeout(80); }
+  await down(page);
   await until(page, 'complete');
   assert.equal(await shownVersion(page), 'old', 'the result stays');
   await page.keyboard.press('Enter');
@@ -1125,7 +1130,7 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['cheats: go b
   await since(5);
   await page.click('#back');
   await since(5);
-  await page.keyboard.press('ArrowRight');
+  await down(page);
   await until(page, 'complete');
   assert.match(await page.textContent('#complete .time'), /not kept/);
   assert.deepEqual(await best(page), {});
@@ -1195,7 +1200,7 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['Autoplay: pl
   // Playing it again is the player's own game, and counts.
   await page.click('#complete >> text="Play again"');
   assert.equal(await on(), 'false');
-  await page.keyboard.press('ArrowRight');
+  await down(page);
   await until(page, 'complete');
   assert.equal(await page.evaluate(() => kye.store.finished), 5);
   assert.deepEqual((await told('level_complete')).map(e => ['cheats' in e, 'autoplay' in e]), [[false, false]]);

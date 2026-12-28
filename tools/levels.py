@@ -27,6 +27,10 @@ for line in source.split('\n'):  # not splitlines: a hint holds one of the rarer
     assert name == title, key
     # Only the first 30 characters of a row are ever read. A missing one is an empty cell.
     rows = [(lines[3 + y] if 3 + y < len(lines) else '')[:30].ljust(30) for y in range(20)]
+    if key == 'first':  # here the diamond is at the bottom, below Kye, and the way there leads past the stickers
+        x = rows[1].index('K')
+        rows[1] = rows[1].replace('*', ' ')
+        rows[18] = rows[18][:x] + '*' + rows[18][x + 1:]
     keys.append(key)
     text.append('\n'.join(['=' + key, name, hint, message] + rows))
 assert len(set(keys)) == len(keys)

@@ -3,7 +3,7 @@ FIRST
 Just for practice
 The first level was for practice.
 555555555555555555555555555555
-5T   e       K*  a    d e   E5
+5T   e       K   a    d e   E5
 5    b 455556        a  b    5
 5    b dvvvvd           b    5
 5    b dvvvvd          ab    5
@@ -20,7 +20,7 @@ The first level was for practice.
 5    b u^^^^u  5     5  b    5
 5    b u^^^^u  5     5  b    5
 5    b 455556  5     5  b    5
-5C   e         e  [  e  e   ~5
+5C   e       * e  [  e  e   ~5
 555555555555555555555555555555
 =second
 SECOND

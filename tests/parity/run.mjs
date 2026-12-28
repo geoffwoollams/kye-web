@@ -11,6 +11,10 @@ import { parseLevel, levelText } from '../../src/engine/level.js';
 
 const root = new URL('../../', import.meta.url);
 const builtIn = fs.readFileSync(new URL('src/data/levels.txt', root), 'utf8').split(/^=.*\n/m).slice(1).map(parseLevel);
+// In Kye for Unity the diamond of the first level is still beside Kye.
+const { rows } = builtIn[0];
+rows[18] = rows[18].replace('*', ' ');
+rows[1] = rows[1].replace('K ', 'K*');
 const [, , command, out, clockName, ...rest] = process.argv;
 const f = Math.fround;
 

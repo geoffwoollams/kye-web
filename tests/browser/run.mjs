@@ -47,6 +47,8 @@ const board = (...lines) => Array.from({ length: 20 }, (_, y) => (y === 0 || y =
 const play = (page, rows) => page.evaluate(r => kye.play({ name: 'Test', hint: 'hint', message: 'Well done', rows: r }, 'link'), rows);
 const top = page => page.evaluate(() => { const all = [...document.querySelectorAll('.screen')].filter(e => !e.hidden); return all.length ? all[all.length - 1].id : 'game'; });
 const until = async (page, id) => page.waitForFunction(want => { const all = [...document.querySelectorAll('.screen')].filter(e => !e.hidden); return (all.length ? all[all.length - 1].id : 'game') === want; }, id, { timeout: 20000 });
+// A replay of the first level is so short that it may be over by now.
+const watching = page => page.waitForFunction(() => ['game', 'replay-over'].includes(([...document.querySelectorAll('.screen')].filter(e => !e.hidden).pop() || { id: 'game' }).id));
 const best = page => page.evaluate(() => kye.store.best);
 // The first level: the diamond is beside Kye.
 const finishFirst = async page => {
@@ -645,7 +647,7 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['replays: sav
   assert.match(await short.textContent('#note'), /could not be loaded/);
   ways.on = true;
   const again = await open(link.slice(link.indexOf('#')));
-  await until(again, 'game');
+  await watching(again);
   assert.equal(await again.textContent('#level-name'), 'FIRST');
   await seen(() => site.size === 0, 'now it is gone there');
   assert.equal(await again.evaluate(() => localStorage.getItem('kye_replays_gone')), null);
@@ -655,7 +657,7 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['replays: sav
   await again.click('#levels >> text="Open"');
   await again.fill('.box input', link);
   await again.click('.box >> text="Open"');
-  await until(again, 'game');
+  await watching(again);
   assert.match(await again.textContent('#level-hint'), /^Replay: completed/);
 
   const other = await open('#replay=' + code);
@@ -670,7 +672,7 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['replays: sav
   await other.click('#levels >> text="Open"');
   const [chooser] = await Promise.all([other.waitForEvent('filechooser'), other.click('text=Choose a file')]);
   await chooser.setFiles({ name: 'FIRST 00-01.kyereplay', mimeType: 'text/plain', buffer: Buffer.from(`KYR_${first}_KYR\n`) });
-  await until(other, 'game');
+  await watching(other);
   assert.equal(await other.textContent('#level-name'), 'FIRST');
   await other.keyboard.press('Escape');
   await until(other, 'pause');

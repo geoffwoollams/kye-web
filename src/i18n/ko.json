@@ -2,6 +2,7 @@
   "Menu": "메뉴",
   "Time": "시간",
   "Moves left": "남은 이동 횟수",
+  "Autoplay": "자동 플레이",
   "Speed of the replay": "리플레이 속도",
   "Diamonds left": "남은 다이아몬드",
   "Lives": "목숨",
@@ -53,6 +54,7 @@
   "{n} move": [
     "이동 {n}회"
   ],
+  "Autoplay does not work in this browser.": "이 브라우저에서는 자동 플레이가 작동하지 않습니다.",
   "Paused": "일시 정지",
   "Resume": "계속",
   "Watch from the start": "처음부터 보기",
@@ -67,6 +69,7 @@
   "Next level": "다음 스테이지",
   "Play again": "다시 플레이",
   "Try again": "다시 도전",
+  "Autoplay found no way through this level.": "자동 플레이가 이 스테이지를 클리어할 길을 찾지 못했습니다.",
   "Well done!": "참 잘했어요!",
   "Brilliant!": "대단해요!",
   "Sparkling!": "반짝반짝!",
@@ -134,6 +137,7 @@
   "Times are not kept.": "시간이 기록되지 않습니다.",
   "God mode": "무적 모드",
   "Nothing kills Kye. Times are not kept.": "무엇도 Kye를 쓰러뜨리지 못합니다. 시간이 기록되지 않습니다.",
+  "Adds a button that plays the level by itself. A level it has played in does not count as finished.": "스테이지를 자동으로 플레이하는 버튼을 추가합니다. 자동 플레이를 사용한 스테이지는 클리어한 것으로 치지 않습니다.",
   "No key": "키 없음",
   "Press a key": "키를 누르세요",
   "Leave full screen": "전체 화면 끝내기",

@@ -2,6 +2,7 @@
   "Menu": "メニュー",
   "Time": "時間",
   "Moves left": "残り歩数",
+  "Autoplay": "オートプレイ",
   "Speed of the replay": "リプレイの速さ",
   "Diamonds left": "残りのダイヤ",
   "Lives": "ライフ",
@@ -53,6 +54,7 @@
   "{n} move": [
     "{n} 歩"
   ],
+  "Autoplay does not work in this browser.": "オートプレイは、このブラウザーでは動作しません。",
   "Paused": "一時停止中",
   "Resume": "再開",
   "Watch from the start": "最初から見る",
@@ -67,6 +69,7 @@
   "Next level": "次のステージ",
   "Play again": "もう一度遊ぶ",
   "Try again": "もう一度挑戦",
+  "Autoplay found no way through this level.": "オートプレイでは、このステージをクリアする道が見つかりませんでした。",
   "Well done!": "よくできました！",
   "Brilliant!": "すばらしい！",
   "Sparkling!": "キラキラ！",
@@ -134,6 +137,7 @@
   "Times are not kept.": "タイムは記録されません。",
   "God mode": "無敵モード",
   "Nothing kills Kye. Times are not kept.": "Kye は何があってもやられません。タイムは記録されません。",
+  "Adds a button that plays the level by itself. A level it has played in does not count as finished.": "ステージを自動でプレイするボタンを追加します。オートプレイを使ったステージは、クリアしたことになりません。",
   "No key": "キーなし",
   "Press a key": "キーを押してください",
   "Leave full screen": "フルスクリーンを終了",

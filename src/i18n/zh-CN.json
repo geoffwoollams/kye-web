@@ -2,6 +2,7 @@
   "Menu": "菜单",
   "Time": "时间",
   "Moves left": "剩余步数",
+  "Autoplay": "自动游玩",
   "Speed of the replay": "回放速度",
   "Diamonds left": "剩余钻石",
   "Lives": "生命",
@@ -53,6 +54,7 @@
   "{n} move": [
     "{n} 步"
   ],
+  "Autoplay does not work in this browser.": "自动游玩无法在这个浏览器中使用。",
   "Paused": "已暂停",
   "Resume": "继续",
   "Watch from the start": "从头观看",
@@ -67,6 +69,7 @@
   "Next level": "下一关",
   "Play again": "再玩一次",
   "Try again": "再试一次",
+  "Autoplay found no way through this level.": "自动游玩没有找到通过这一关的办法。",
   "Well done!": "干得漂亮！",
   "Brilliant!": "太厉害了！",
   "Sparkling!": "闪闪发光！",
@@ -134,6 +137,7 @@
   "Times are not kept.": "不记录时间。",
   "God mode": "无敌模式",
   "Nothing kills Kye. Times are not kept.": "什么都伤不了 Kye。不记录时间。",
+  "Adds a button that plays the level by itself. A level it has played in does not count as finished.": "添加一个可以自动玩关卡的按钮。用过自动游玩的关卡不算完成。",
   "No key": "未设按键",
   "Press a key": "请按一个键",
   "Leave full screen": "退出全屏",

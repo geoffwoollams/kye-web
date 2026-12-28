@@ -188,6 +188,17 @@ test('a replay makes the same game again', () => {
   assert(longest < 60000, longest + ' characters');
 });
 
+test('replays of earlier versions end as they did', () => {
+  for (const old of JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'replays.json'), 'utf8'))) {
+    const r = replays.fromCode(old.code), w = new World(r.level, replays.seeded(r.seed)), p = new replays.Player(r);
+    for (let i; (i = p.next());) { w.god = i.god; w.endless = i.endless; w.step(i); }
+    const { state, reason, steps, lives, diamonds, moves, kye } = old;
+    assert.deepEqual([w.state, w.reason, w.elapsed, w.lives === Infinity ? null : w.lives, w.diamonds, w.moves, [w.kye.px, w.kye.py]], [state, reason, steps, lives, diamonds, moves, kye], old.key);
+    assert.deepEqual([r.key, r.steps, r.won], [old.key, steps, state === 'complete']);
+    assert.equal(replays.toCode(r), old.code);
+  }
+});
+
 test('hostile replays become harmless', () => {
   const w = new World(share.clean(levels[0].level), replays.seeded(5)), rec = new replays.Recorder(5);
   for (let n = 0; n < 60; n++) { const i = { x: n % 3 - 1, y: 0, down: true, pointer: { x: 3, y: 3, click: n % 2 === 0, toggle: false } }; rec.add(i, w); w.step(i); if (w.state !== 'playing') break; }

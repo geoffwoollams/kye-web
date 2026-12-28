@@ -15,6 +15,8 @@ const folder = () => location.pathname.replace(/[^/]*$/, '');
 // Asked for before anything else is there.
 export const chosenLanguage = () => { const s = read(); return (s && s.settings && typeof s.settings.language === 'string' && s.settings.language) || ''; };
 
+export const CHEATS = ['unlock', 'lives', 'god'];
+
 export class Store {
   constructor(keys) {
     this.keys = keys;
@@ -130,10 +132,16 @@ export class Store {
     return done;
   }
 
+  // The cheats that are on. The main switch alone is none.
+  get cheats() {
+    const s = this.settings;
+    return s.cheats ? CHEATS.filter(c => s[c]) : [];
+  }
+
   // The first level, the ones that were finished or skipped, and the one after each of those.
   unlocked(key) {
-    const n = this.keys.indexOf(key), { cheats, unlock } = this.settings;
-    if (cheats && unlock && n >= 0) return true;
+    const n = this.keys.indexOf(key);
+    if (n >= 0 && this.cheats.includes('unlock')) return true;
     return n === 0 || (n > 0 && (this.passed(key) || this.passed(this.keys[n - 1])));
   }
 

@@ -227,14 +227,14 @@ function labels() {
 
 function cheat() {
   if (player) return; // a replay has its own
-  const { cheats, lives, god } = app.store.settings;
-  world.endless = !!(cheats && lives);
-  world.god = !!(cheats && god);
+  const { cheats } = app.store;
+  world.endless = cheats.includes('lives');
+  world.god = cheats.includes('god');
 }
 
 // Only the built-in levels are counted. Names as Kye for Unity sends them.
 function tell(event, level, more) {
-  if (game.key) app.account.report(event, { level, ...more, ...(app.store.settings.cheats && { cheats: true }) });
+  if (game.key) app.account.report(event, { level, ...more, ...(app.store.cheats.length && { cheats: true }) });
 }
 
 // The level that was played is given up for something else.

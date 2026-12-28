@@ -4,7 +4,7 @@ import { drawIcon, drawSmall } from './view/view.js';
 import { parseLevel } from './engine/level.js';
 import { DEFAULT_KEYS } from './input.js';
 import { NAMES, machine } from './account.js';
-import { PER_SKIP } from './store.js';
+import { PER_SKIP, CHEATS } from './store.js';
 import * as share from './share.js';
 import * as sound from './sound.js';
 import * as replays from './replay.js';
@@ -181,6 +181,7 @@ function settingsScreen(app, waits) {
   const check = (name, title, small) => row(title, small, h('input', { type: 'checkbox', checked: !!s[name], onchange: e => {
     set(name, e.target.checked || undefined);
     cheats.hidden = !s.cheats;
+    if (name === 'cheats' && !CHEATS.some(c => s[c])) return; // the main switch alone changes nothing
     app.account.report(e.target.checked ? 'cheats_enabled' : 'cheats_disabled', { reason: { cheats: 'main switch', unlock: 'unlock all levels', lives: 'unlimited lives', god: 'god mode' }[name] });
   } }));
   const cheats = h('div', { id: 'cheats', hidden: !s.cheats },
@@ -308,8 +309,8 @@ let unsent = ''; // what was written and not sent yet
 
 // The details are for whoever reads the report, so they stay in English.
 export function showReport(app) {
-  const world = app.world(), game = app.game(), { os, browser } = machine(), { settings } = app.store;
-  const cheats = settings.cheats ? ['unlock', 'lives', 'god'].filter(c => settings[c]).join(', ') || 'none of them' : 'off';
+  const world = app.world(), game = app.game(), { os, browser } = machine();
+  const cheats = app.store.cheats.join(', ') || 'off';
   const details = [`Version: ${VERSION}`, `Level: ${game.level.name}${game.key ? '' : ' (not built in)'}${game.level.options ? ' ' + JSON.stringify(game.level.options) : ''}`, `State: ${world.state}, ${world.lives} lives, ${world.diamonds} diamonds, Kye at ${world.kye.x}, ${world.kye.y}, step ${world.elapsed}`,
     `Cheats: ${cheats}`, `Browser: ${browser}, ${os}`, `Language: ${i18n.current()}`, `Window: ${innerWidth} x ${innerHeight}, ratio ${Math.round(devicePixelRatio * 100) / 100}${input(app)}`].join('\n');
   const text = h('textarea', { dir: 'auto', maxLength: 4000, rows: 6, value: unsent, oninput: () => { unsent = text.value; } });

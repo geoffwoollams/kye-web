@@ -986,7 +986,13 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['events and b
   assert(list.every(e => /^[0-9a-f]{32}$/.test(e.pid) && e.pid === list[0].pid && e.version === version));
   assert.match(list[0].browser, { chromium: /Chrome \d+/, firefox: /Firefox \d+/, webkit: /Safari \d+/ }[engine]);
   assert(list[0].os && list[0].platform === 'Web' && list[1].time > 0 && !('cheats' in list[1]));
+  // The main switch alone is no cheat.
   await page.evaluate(() => { kye.store.change(() => { kye.store.settings.cheats = true; }); kye.playKey('first'); });
+  list = await got(1);
+  assert.deepEqual(list.map(e => [e.event, e.level, 'cheats' in e]), [['level_started', 'first', false]]);
+  await page.evaluate(() => { kye.toMenu(); });
+  await got(1);
+  await page.evaluate(() => { kye.store.change(() => { kye.store.settings.god = true; }); kye.playKey('first'); });
   await page.keyboard.press('r');
   list = await got(2);
   assert.deepEqual(list.map(e => [e.event, e.level, e.cheats]), [['level_restarted', 'FIRST', true], ['level_started', 'first', true]]);
@@ -1000,6 +1006,7 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['events and b
   await page.waitForTimeout(200);
   assert.deepEqual(events, []);
 
+  await page.evaluate(() => { kye.store.change(() => { delete kye.store.settings.god; }); }); // only the main switch is on
   await page.click('#complete >> text="Main menu"');
   await page.click('[data-go=help]');
   await page.click('text=Report a bug');
@@ -1022,6 +1029,7 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['events and b
   assert.equal(reports[1].message, 'Rrr <b>stuck</b>');
   assert.equal(reports[1].contact, 'me');
   assert.match(reports[1].details, new RegExp(`Version: ${version}\\nLevel: `));
+  assert.match(reports[1].details, /\nCheats: off\n/);
 }]);
 
 for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['the letters of the player\'s keyboard', engine, {}, async ({ open, context }) => {
@@ -1411,9 +1419,11 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['what else is
   const switches = page.locator('#settings input[type=checkbox]');
   await switches.nth(0).check();
   await switches.nth(3).check();
+  await switches.nth(0).uncheck();
+  await switches.nth(0).check();
   await switches.nth(3).uncheck();
   await switches.nth(0).uncheck();
-  await told('cheats', ['cheats_enabled', undefined, 'main switch'], ['cheats_enabled', undefined, 'god mode'], ['cheats_disabled', undefined, 'god mode'], ['cheats_disabled', undefined, 'main switch']);
+  await told('cheats, but not the main switch alone', ['cheats_enabled', undefined, 'god mode'], ['cheats_disabled', undefined, 'main switch'], ['cheats_enabled', undefined, 'main switch'], ['cheats_disabled', undefined, 'god mode']);
   await page.click('text="Erase progress"');
   await page.click('.box >> text="Erase"');
   await told('progress', ['reset_progress', 'diamond']);

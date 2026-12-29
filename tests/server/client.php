@@ -171,7 +171,7 @@ function who(array $session): ?array
     if ($user === null || !preg_match('/^[\w-]{22}$/D', $user['id'] ?? '') || ($ids[$user['id']] ??= $user['name']) === '') {
         return null;
     }
-    unset($user['id'], $user['contact']);
+    unset($user['id'], $user['contact'], $user['mark']);
     return $user;
 }
 
@@ -812,6 +812,8 @@ $a = $as(9);
 check('an account that is left out is not counted', $a->json() === ['ok' => true] && $views($mine) === [1, 2], [$a, $views($mine)]);
 sql('UPDATE sessions SET user_id = 987655 WHERE user_id = 987654');
 $as(9);
+$a = $guest->get('session.php', ["Cookie: __Secure-kye_s=$token"])->json()['user']['mark'] ?? '';
+check('events can say which account it is', preg_match('/^987655\.[A-Za-z0-9_-]{22}$/D', $a) === 1 && $a === '987655.' . substr(rtrim(strtr(base64_encode(hash_hmac('sha256', 'events|987655', (require '/srv/game/api/lib/config.php')['app_key'], true)), '+/', '-_'), '='), 0, 22), $a);
 check('another account is', $views($mine) === [1, 1, 2], $views($mine));
 sql('DELETE FROM users WHERE id IN (987654, 987655)');
 foreach ([['hash' => 'x', 'key' => ''], ['hash' => [1], 'key' => ''], ['hash' => str_repeat('a', 64)], ['hash' => str_repeat('a', 64), 'key' => "\u{e9}"]] as $i => $data) {

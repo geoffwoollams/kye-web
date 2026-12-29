@@ -33,6 +33,12 @@ function session(): ?array
     ];
 }
 
+/** What events carry to say whose they are: the account's number, and a proof that it comes from here. */
+function account_mark(int $userId): string
+{
+    return $userId . '.' . substr(b64url(hash_hmac('sha256', 'events|' . $userId, app_key(), true)), 0, 22);
+}
+
 function need_session(): array
 {
     return session() ?? throw new Fail(401, 'signed-out');

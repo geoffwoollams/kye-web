@@ -3,6 +3,9 @@ import { t } from './i18n.js';
 import * as replays from './replay.js';
 import { site, events } from './files.js';
 
+// A browser that a program drives, as in tests, sends no events, replays or bug reports.
+const driven = () => navigator.webdriver === true;
+
 const API = 'api/';
 
 export const NAMES = { google: 'Google', microsoft: 'Microsoft', discord: 'Discord' };
@@ -29,7 +32,7 @@ export class Account {
   async load() {
     if (site) {
       // No server part, only a place for the events.
-      Object.assign(this, { events, reached: true });
+      Object.assign(this, { events: driven() ? '' : events, reached: true });
       return this.flush();
     }
     try {
@@ -42,8 +45,8 @@ export class Account {
       this.user = s.user || null;
       this.providers = Array.isArray(s.providers) ? s.providers.filter(p => NAMES[p]) : [];
       this.csrf = s.csrf || null;
-      this.events = typeof s.events === 'string' ? s.events : '';
-      this.replays = s.replays === true;
+      this.events = typeof s.events === 'string' && !driven() ? s.events : '';
+      this.replays = s.replays === true && !driven();
       this.reached = true;
       this.flush();
       for (const v of this.views.splice(0)) this.watched(...v);
@@ -151,16 +154,18 @@ export class Account {
   report(event, data) {
     if (this.reached && !this.events) return;
     const known = this.reached || this.user;
-    if (this.waiting.push({ pid: this.store.pid, event, version: VERSION, ...data, ...(site && { platform: 'Offline HTML' }), ...(known && { signedin: !!this.user }) }) > 50) this.waiting.shift();
+    if (this.waiting.push({ pid: this.store.pid, event, version: VERSION, ...data, ...(site && { platform: 'Offline HTML' }), ...(known && this.who()) }) > 50) this.waiting.shift();
     if (this.reached) this.flush();
   }
+
+  who() { return { signedin: !!this.user, ...(this.user && this.user.mark && { account: this.user.mark }) }; }
 
   flush() {
     const list = this.waiting;
     this.waiting = [];
     if (!this.events) return;
     for (const one of list) {
-      const all = { signedin: !!this.user, ...one };
+      const all = 'signedin' in one ? one : { ...this.who(), ...one };
       // A file is no site: it can only send, without reading the answer.
       fetch(this.events, { method: 'POST', keepalive: true, credentials: 'omit', ...(site ? { mode: 'no-cors' } : { headers: { 'Content-Type': 'application/json' } }), body: JSON.stringify(all) })
         .catch(() => { if (this.waiting.length < 50) this.waiting.push(all); });
@@ -230,6 +235,7 @@ export class Account {
 
   // Works without an account. Throws an error with the server's word for it.
   async complain(report) {
+    if (driven()) throw new Error('driven');
     const r = await fetch(API + 'report.php', { method: 'POST', credentials: 'omit', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(report) });
     const answer = await r.json().catch(() => ({}));
     if (!r.ok || !answer.ok) throw new Error(answer.error || 'http ' + r.status);

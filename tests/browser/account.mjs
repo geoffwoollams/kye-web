@@ -8,6 +8,8 @@ const errors = [];
 async function device(browser, name) {
   const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 820, height: 600 } });
   context.setDefaultTimeout(30000);
+  // The game tells nothing in a browser that a program drives; here it is to.
+  await context.addInitScript(() => Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false, configurable: true }));
   const told = [];
   let page;
   const tab = async () => {

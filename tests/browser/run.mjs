@@ -21,6 +21,8 @@ async function part(name, engine, options, run) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kye-new-'));
   const context = await (await browser(engine)).newContext({ viewport: { width: 820, height: 600 }, ...options });
   context.setDefaultTimeout(20000);
+  // The game tells nothing in a browser that a program drives; here it is to.
+  await context.addInitScript(() => Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false, configurable: true }));
   const errors = [];
   const open = async (hash = '') => {
     const page = await context.newPage();
@@ -1981,12 +1983,29 @@ if (Object.keys(real).length) jobs.push(['every language without a network, and 
   assert.equal(await away.evaluate(() => performance.getEntriesByType('resource').filter(r => r.name.endsWith('.json')).length), 1);
 }]);
 
+for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['a browser that a program drives tells nothing', engine, { serviceWorkers: 'block', locale: 'en' }, async ({ context, site }) => {
+  const own = await context.browser().newContext({ serviceWorkers: 'block', locale: 'en' }), sent = [];
+  try {
+    await own.route('**/api/session.php', r => r.fulfill({ json: { user: null, providers: [], csrf: null, events: '/log.php', replays: true } }));
+    own.on('request', r => { if (r.method() === 'POST') sent.push(r.url()); });
+    const page = await own.newPage();
+    await page.goto(`http://localhost:${site.port}/game/`);
+    await page.waitForFunction(() => window.kye && kye.store && kye.store.imported && kye.account.reached);
+    assert.equal(await page.evaluate(() => navigator.webdriver), true);
+    await finishFirst(page);
+    await page.evaluate(() => kye.account.watched('x', 'first'));
+    assert.equal(await page.evaluate(() => kye.account.complain({ message: 'x' }).then(() => 'sent', () => 'refused')), 'refused');
+    await page.waitForTimeout(500);
+    assert.deepEqual(sent, []);
+  } finally { await own.close(); }
+}]);
+
 for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['what else is told', engine, { serviceWorkers: 'block', locale: 'en' }, async ({ open, context, site }) => {
-  const events = [];
+  const events = [], whose = [];
   let user = null;
   await context.route('**/api/session.php', r => r.fulfill({ json: { user, providers: ['google', 'discord'], csrf: null, events: '/log.php' } }));
   await context.route('**/api/{sync,logout,delete}.php', r => r.fulfill({ json: { ok: true, levels: {}, last: null } }));
-  await context.route('**/log.php', r => { const e = r.request().postDataJSON(); events.push([e.event, e.level, e.reason, e.signedin]); return r.fulfill({ body: 'ok' }); });
+  await context.route('**/log.php', r => { const e = r.request().postDataJSON(); events.push([e.event, e.level, e.reason, e.signedin]); whose.push(e.account); return r.fulfill({ body: 'ok' }); });
   const page = await open();
   const told = async (what, ...want) => {
     for (let t = 0; t < 60 && events.length < want.length; t++) await page.waitForTimeout(50);
@@ -2056,7 +2075,8 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['what else is
   await told('installed', ['game_installed']);
 
   // Signing in and out.
-  user = { id: 'me', name: 'Me', providers: ['google'], contact: '' };
+  assert(whose.splice(0).every(a => a === undefined));
+  user = { id: 'me', name: 'Me', providers: ['google'], contact: '', mark: '5.abc' };
   const back = async hash => { await page.goto('about:blank'); await page.goto(`http://localhost:${site.port}/game/${hash}`); await page.waitForFunction(() => window.kye && kye.account && kye.account.reached && !location.hash); };
   await back('#signin=ok&by=google&new=1');
   await told('a new account', ['launch', undefined, 'en', true], ['user_registered', undefined, 'Google', true]);
@@ -2066,6 +2086,7 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['what else is
   await told('one more way to sign in', ['launch', undefined, 'en', true]);
   await page.evaluate(() => kye.account.signOut(false));
   await told('signed out', ['user_signedout', undefined, 'this device', true]);
+  assert(whose.length > 5 && whose.every(a => a === '5.abc'), whose.join());
   await page.evaluate(() => kye.account.load());
   await page.evaluate(() => kye.account.remove());
   await told('deleted', ['account_deleted', undefined, undefined, true]);

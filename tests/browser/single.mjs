@@ -10,6 +10,8 @@ export async function single(kind, root) {
   fs.copyFileSync(path.join(root, 'dist/Kye.html'), file);
   const context = await kind.launchPersistentContext(profile, { viewport: { width: 820, height: 600 }, locale: 'en-GB' });
   try {
+    // The game tells nothing in a browser that a program drives; here it is to.
+    await context.addInitScript(() => Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false, configurable: true }));
     const errors = [], asked = [], told = [], tells = (/ connect-src (\S+);/.exec(fs.readFileSync(file, 'utf8')) || [])[1] || '';
     let page = null;
     if (tells) await context.route(tells, r => { told.push(JSON.parse(r.request().postData())); return r.fulfill({ body: 'ok' }); });

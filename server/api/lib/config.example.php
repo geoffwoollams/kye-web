@@ -27,6 +27,7 @@ return [
     ],
 
     // Path of the event log on this site, handed to the game as it is. Empty: none.
+    // Events of somebody who is signed in have "account" in them, made by account_mark() in session.php.
     'events' => '',
 
     // Whether replays are kept: the fastest ones of each level, and those that players save, for short links to them.

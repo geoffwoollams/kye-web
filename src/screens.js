@@ -27,7 +27,7 @@ export function showLevels(app) {
       h('button', { type: 'button', 'aria-disabled': open ? null : 'true', onclick: () => (store.unlocked(key) ? app.playKey(key) : ui.note(t('This level opens when you have finished the one before it.'))) },
         h('span', { class: 'n' }, String(n + 1)), picture,
         h('span', { class: 't' }, h('b', { dir: 'auto' }, title), h('span', { dir: 'auto' }, hint)),
-        h('span', { class: 'time' }, best ? ui.time(best) : store.skipped.includes(key) ? t('Skipped') : open ? '' : h('span', { role: 'img', 'aria-label': t('Locked') }, '🔒'))),
+        h('span', { class: 'time' }, best ? ui.time(best) : store.cheated.includes(key) ? t('Cheated') : store.skipped.includes(key) ? t('Skipped') : open ? '' : h('span', { role: 'img', 'aria-label': t('Locked') }, '🔒'))),
       watched.has(key) && button(t('Replays'), 'pink', () => showReplays(app, key), { 'aria-label': t('Replays of {name}', { name: title }) }),
       open && button(t('Edit'), 'yellow', () => app.edit(key), { 'aria-label': t('Edit {name}', { name: title }) }));
     return { row, find: `${n + 1} ${title} ${hint}`.toLowerCase(), key, picture };
@@ -371,7 +371,7 @@ export function showAccount(app) {
     if (!user) {
       parts.push(h('p', {}, t('Sign in to keep your progress in an account and continue on another device. What you have finished here is added to it.')),
         h('div', { class: 'stack' }, signInButtons(account, true)),
-        h('p', { class: 'soft' }, t('The account keeps the name, the ID number and the email address you have there, your best times, the levels you skipped and the level you played last. The email address is only used to fill in how to reach you in a bug report.')));
+        h('p', { class: 'soft' }, t('The account keeps the name, the ID number and the email address you have there, your best times, the levels you skipped or passed with cheats, and the level you played last. The email address is only used to fill in how to reach you in a bug report.')));
     } else {
       parts.push(h('p', {}, t('Signed in as {name}.', { name: account.called })), h('p', {}, t('{n} of {all} levels finished', { n: store.finished, all: store.keys.length })),
         h('div', { class: 'buttons' }, button(t('Save now'), 'green', () => tried(() => account.sync(), t('Everything is saved.'))), button(t('Sign out'), 'grey', () => tried(() => account.signOut(false), t('Signed out. Your progress is in your account.'))),

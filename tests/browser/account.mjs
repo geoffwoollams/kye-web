@@ -123,6 +123,12 @@ async function all(kind) {
   await b.sync();
   assert.deepEqual([await skips(a), await skips(b)], [[0, [keys[5]]], [0, [keys[5]]]]);
   assert.equal(await b.page.evaluate(() => kye.store.highest), keys[6]);
+  // So is one passed with cheats, until it is finished without them.
+  const cheated = d => d.page.evaluate(() => kye.store.cheated);
+  await a.page.evaluate(k => kye.store.finishCheated(k), keys[6]);
+  await a.sync();
+  await b.sync();
+  assert.deepEqual([await cheated(b), await b.page.evaluate(() => kye.store.highest)], [[keys[6]], keys[7]]);
 
   // The screen: a second way to sign in, one that is taken, signing out.
   await a.page.click('#account-button');
@@ -144,9 +150,10 @@ async function all(kind) {
   await a.reload();
   assert.deepEqual(await a.best(), {}, 'the next guest starts from the beginning');
   assert.deepEqual(await skips(a), [0, []]);
+  assert.deepEqual(await cheated(a), []);
   await a.signIn('google', tag);
   assert.deepEqual(await a.best(), both, 'and the account still has everything');
-  assert.deepEqual(await skips(a), [0, [keys[5]]]);
+  assert.deepEqual([await skips(a), await cheated(a)], [[0, [keys[5]]], [keys[6]]]);
 
   // Signing out everywhere ends the other device's session, but it loses nothing.
   await a.page.click('#account-button');
@@ -176,7 +183,7 @@ async function all(kind) {
   const e = await device(browser, name + ' E');
   await e.open();
   await e.signIn('google', tag);
-  await e.page.waitForFunction(k => kye.levelOf(k).name === document.getElementById('level-name').textContent, keys[6]);
+  await e.page.waitForFunction(k => kye.levelOf(k).name === document.getElementById('level-name').textContent, keys[7]);
 
   // A bug report reaches the server.
   await e.page.click('[data-go=settings]');

@@ -84,9 +84,12 @@ test('progress survives the cookie, and all levels fit in one', () => {
     for (const k of keys) if (Math.random() < run / 300) best[k] = 10 * Math.ceil(Math.random() ** 3 * 9e6);
     const last = Math.random() < 0.2 ? null : keys[Math.floor(Math.random() * keys.length)];
     const skipped = keys.filter(k => !best[k] && Math.random() < 0.1);
-    assert.deepEqual(unpack(pack(best, last, keys, skipped), keys), { best, skipped, boards: {}, last });
+    assert.deepEqual(unpack(pack(best, last, keys, skipped), keys), { best, skipped, boards: {}, cheated: [], last });
     const boards = Object.fromEntries(keys.filter(() => Math.random() < 0.02).map(k => [`${k}@${fingerprint({ rows: [k] })}`, 10 * Math.ceil(Math.random() * 9e6)]));
-    assert.deepEqual(unpack(pack(best, last, keys, skipped, boards), keys), { best, skipped, boards, last });
+    assert.deepEqual(unpack(pack(best, last, keys, skipped, boards), keys), { best, skipped, boards, cheated: [], last });
+    const cheated = keys.filter(k => !best[k] && Math.random() < 0.1);
+    assert.deepEqual(unpack(pack(best, last, keys, skipped, {}, cheated), keys), { best, skipped, boards: {}, cheated, last });
+    assert.deepEqual(unpack(pack(best, last, keys, skipped, boards, cheated), keys), { best, skipped, boards, cheated, last });
   }
   const all = pack(Object.fromEntries(keys.map(k => [k, 3.6e6])), keys[511], keys); // an hour each
   assert(all.length < 3800, all.length + ' characters');
@@ -264,9 +267,31 @@ test('the best time of an altered level is the one on its present board', () => 
   // Altered once more: the times until then are old.
   s = open({ [level]: 'f'.repeat(16) });
   assert.deepEqual([s.timeNow(level), s.time(level), s.finished], [undefined, 300, 1]);
+  // Passed with cheats: opens the next level and counts for nothing else, until there is a time.
+  const third = keys[keys.indexOf(other) + 1];
+  s.finishCheated(level);
+  assert.deepEqual(s.cheated, [], 'not one that is finished already');
+  s.finishCheated(other);
+  const finished = s.finished;
+  for (const copy of ['both', 'the cookie', 'local storage']) {
+    const [all, baked] = [new Map(items), cookie];
+    if (copy === 'the cookie') items.clear();
+    if (copy === 'local storage') cookie = '';
+    s = open();
+    assert.deepEqual([s.cheated, s.time(other), s.finished, s.unlocked(third), s.highest, s.canSkip(other)], [[other], undefined, finished, true, third, false], copy);
+    for (const [k, v] of all) items.set(k, v);
+    cookie = baked;
+  }
+  earlier(500);
+  assert.deepEqual(open().cheated, [other], 'after an earlier version in another tab');
+  s = open();
+  s.finish(other, 9000);
+  assert.deepEqual([s.cheated, open().cheated, s.time(other), items.has('kye_cheated')], [[], [], 9000, false]);
+  assert.equal(s.merge(null, null, [other]), false, 'an account that does not know it yet');
+  s.finishCheated(third);
   // A new player is finished for earlier versions too.
   s.clear();
-  assert.deepEqual([open().time(level), open().finished, items.has('kye_boards')], [undefined, 0, false]);
+  assert.deepEqual([open().time(level), open().finished, open().cheated, items.has('kye_boards')], [undefined, 0, [], false]);
   s = open();
   s.finish(level, 7000);
   assert.deepEqual([JSON.parse(items.get('kye')).best, s.time(level)], [{ [level]: 7000 }, 7000]);

@@ -471,7 +471,7 @@ function resume() {
 
 // ---- Going back ----------------------------------------------------------------------------------------------------
 
-// One of the cheats: a level that was taken back is not kept. Its replay shows the game without what was taken back.
+// One of the cheats: a level that was taken back counts as cheated. Its replay shows the game without what was taken back.
 const BACK = 10; // seconds
 const backAllowed = () => app.store.goBack && !player && world.elapsed > 0;
 
@@ -491,7 +491,7 @@ function goBack() {
 
 // ---- Autoplay -----------------------------------------------------------------------------------------------------
 
-// One of the cheats: a level it has played in is not kept, whoever finishes it.
+// One of the cheats: a level it has played in counts as cheated, whoever finishes it.
 let thinks = 0; // since when
 const autoAllowed = () => app.store.autoplay && !player;
 
@@ -587,16 +587,20 @@ function ended() {
   autoLabel();
   stop();
   const won = world.state === 'complete', replay = recorder.done(world, game.key), name = game.level.name;
-  // What Autoplay has finished opens nothing.
-  const next = won && neighbour(1), open = next && (!recorder.auto || app.store.unlocked(next));
+  const next = won && neighbour(1);
   let line = won ? game.level.message || i18n.say(world.reason) : i18n.say(world.reason), time = '', note = '', record = false, earned = false, more = { reason: world.reason };
   if (won) {
     sound.play('complete');
     const ms = Math.max(1, Math.round(world.elapsed * STEP * 1000));
     more = { time: ms };
     time = ui.time(ms);
-    if (world.cheated) note = t('Time not kept, because cheats were used');
-    else if (game.key) {
+    if (world.cheated) {
+      note = t('Time not kept, because cheats were used');
+      if (game.key) {
+        app.store.finishCheated(game.key); // the next level opens all the same
+        app.account.later();
+      }
+    } else if (game.key) {
       const before = app.store.timeNow(game.key), finished = app.store.finished, better = app.store.finish(game.key, ms);
       app.account.later();
       record = better && !!before;
@@ -616,9 +620,9 @@ function ended() {
     skip: won && game.key && { earned, left: app.store.skips, towards: app.store.finished % PER_SKIP, per: PER_SKIP },
   }, h('div', { class: 'stack' },
     editor && button(t('Back to the editor'), 'yellow', () => app.editor.back(), { 'data-first': true }),
-    open && button(t('Next level'), 'green', () => playKey(next), { 'data-first': true }),
+    next && button(t('Next level'), 'green', () => playKey(next), { 'data-first': true }),
     h('div', { class: 'pair' },
-      button(won ? t('Play again') : t('Try again'), won ? 'orange' : 'green', restart, { 'data-first': !open && !editor }),
+      button(won ? t('Play again') : t('Try again'), won ? 'orange' : 'green', restart, { 'data-first': !next && !editor }),
       editor ? menu : button(t('Levels'), 'blue', () => showLevels(app))),
     !won && backAllowed() && button(t('Go back 10 seconds'), 'purple', goBack),
     !won && skipButton(),

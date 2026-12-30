@@ -2,6 +2,8 @@
 //   version, last level + 1, then for each finished or skipped level: distance to the one before, time in 1/100 s, 0 if skipped
 // as numbers of 7 bits a byte. The level numbers are the order of the built-in levels. Times on the present board of an altered level
 // follow after a distance of FAR and a 0: the number of the level, the board (8 bytes), the time. Earlier versions of the game stop there.
+// The levels passed with cheats are among those times, 64 levels at a time: the number of the group, a bit for each level (8 bytes), and a time of 0,
+// for which earlier versions leave it out.
 const FAR = 1000000;
 const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
@@ -27,8 +29,8 @@ export function decode(text) {
   return out;
 }
 
-// best: { key: milliseconds }, skipped: a list of keys, boards: { 'key@board': milliseconds }
-export function pack(best, last, keys, skipped = [], boards = {}) {
+// best: { key: milliseconds }, skipped: a list of keys, boards: { 'key@board': milliseconds }, cheated: a list of keys
+export function pack(best, last, keys, skipped = [], boards = {}, cheated = []) {
   const bytes = [1];
   const number = v => { while (v > 127) { bytes.push(v & 127 | 128); v = Math.floor(v / 128); } bytes.push(v); };
   number(keys.indexOf(last) + 1);
@@ -41,18 +43,30 @@ export function pack(best, last, keys, skipped = [], boards = {}) {
     number(done ? hundredths(best[key]) : 0);
     before = n;
   });
-  Object.keys(boards).forEach((name, n) => {
-    if (!n) { number(FAR); number(0); }
+  const groups = new Map();
+  keys.forEach((key, n) => {
+    if (!cheated.includes(key)) return;
+    const group = n >> 6, bits = groups.get(group) || Array(8).fill(0);
+    bits[(n & 63) >> 3] |= 1 << (n & 7);
+    groups.set(group, bits);
+  });
+  if (Object.keys(boards).length || groups.size) { number(FAR); number(0); }
+  Object.keys(boards).forEach(name => {
     const at = name.lastIndexOf('@');
     number(keys.indexOf(name.slice(0, at)));
     for (let i = at + 1; i < name.length; i += 2) bytes.push(parseInt(name.substr(i, 2), 16));
     number(hundredths(boards[name]));
   });
+  for (const [group, bits] of groups) {
+    number(group);
+    bytes.push(...bits);
+    number(0);
+  }
   return encode(bytes);
 }
 
 export function unpack(text, keys) {
-  const bytes = decode(text || ''), best = {}, skipped = [], boards = {};
+  const bytes = decode(text || ''), best = {}, skipped = [], boards = {}, cheated = [];
   if (!bytes || bytes[0] !== 1) return null;
   let at = 1;
   const number = () => {
@@ -73,8 +87,9 @@ export function unpack(text, keys) {
       const time = number() * 10;
       if (n >= FAR) {
         while (at < bytes.length) {
-          const key = keys[number()], board = bytes.slice(at, at += 8).map(b => (b + 256).toString(16).slice(1)).join(''), ms = number() * 10;
-          if (key && ms) boards[`${key}@${board}`] = ms;
+          const which = number(), eight = bytes.slice(at, at += 8), ms = number() * 10;
+          if (!ms) cheated.push(...keys.slice(which * 64, which * 64 + 64).filter((key, i) => eight[i >> 3] >> (i & 7) & 1));
+          else if (keys[which]) boards[`${keys[which]}@${eight.map(b => (b + 256).toString(16).slice(1)).join('')}`] = ms;
         }
         break;
       }
@@ -82,8 +97,8 @@ export function unpack(text, keys) {
       if (time) best[keys[n]] = time;
       else skipped.push(keys[n]);
     }
-    return { best, skipped, boards, last: keys[last - 1] || null };
+    return { best, skipped, boards, cheated, last: keys[last - 1] || null };
   } catch (e) {
-    return { best, skipped, boards, last: null }; // whatever could be read is kept
+    return { best, skipped, boards, cheated, last: null }; // whatever could be read is kept
   }
 }

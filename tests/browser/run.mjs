@@ -1181,7 +1181,12 @@ jobs.push(['cheats', 'chromium', {}, async ({ open }) => {
     await until(page, 'complete');
     assert.deepEqual(await page.evaluate(() => [kye.store.finished, kye.store.skips, !!kye.store.best[kye.keys[4]]]), [4, 0, false], cheat);
     assert.equal(await page.locator('#complete .earned').count(), 0, cheat);
-    await page.evaluate(b => { kye.store.change(() => { kye.store.best = b; for (const x of ['god', 'lives']) delete kye.store.settings[x]; }); kye.applySettings(); }, counted);
+    // It opens the next one, and the list says why there is no time.
+    const [fifth, sixth] = await page.evaluate(() => kye.keys.slice(4, 6));
+    assert.deepEqual(await page.evaluate(() => [kye.store.cheated.includes(kye.keys[4]), kye.store.highest]), [true, sixth], cheat);
+    await page.click('#complete >> text="Levels"');
+    assert.equal(await page.locator('#levels .level').nth(4).locator('.time').textContent(), 'Cheated', fifth);
+    await page.evaluate(b => { kye.store.change(() => { kye.store.best = b; kye.store.cheated = []; for (const x of ['god', 'lives']) delete kye.store.settings[x]; }); kye.applySettings(); }, counted);
   }
   // The replay says which cheats were on while it was played.
   const replayed = async (...cheats) => {
@@ -1200,6 +1205,7 @@ jobs.push(['cheats', 'chromium', {}, async ({ open }) => {
   assert.equal(await replayed('god', 'lives'), 'Replay: completed in TIME, with cheats (God mode, Unlimited lives)');
   assert.equal(await replayed('lives'), 'Replay: completed in TIME, with cheats (Unlimited lives)');
   assert.equal(await replayed(), 'Replay: completed in TIME');
+  assert.deepEqual(await page.evaluate(() => kye.store.cheated), [], 'the last time was without');
   // Without the main switch nothing of it counts.
   await page.evaluate(() => { kye.store.change(() => { delete kye.store.settings.cheats; }); kye.applySettings(); });
   assert.equal(await page.evaluate(() => kye.store.unlocked(kye.keys[5])), false);
@@ -1254,7 +1260,7 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['cheats: go b
   await down(page);
   await until(page, 'complete');
   assert.match(await page.textContent('#complete .time'), /not kept/);
-  assert.deepEqual(await best(page), {});
+  assert.deepEqual([await best(page), await page.evaluate(() => kye.store.cheated)], [{}, ['first']]);
   await page.click('#complete >> text="Save replay"');
   await page.click('#complete >> text="Levels"');
   await page.click('#levels >> text="Replays"');
@@ -1310,10 +1316,11 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['Autoplay: pl
   assert.equal(await on(), 'false');
   await page.click('#autoplay');
   await until(page, 'complete');
-  assert.deepEqual(await page.evaluate(() => [kye.store.finished, kye.store.skips, kye.store.unlocked(kye.keys[5])]), before);
+  assert.deepEqual(await page.evaluate(() => [kye.store.finished, kye.store.skips, kye.store.unlocked(kye.keys[5])]), [4, 0, true]);
   assert.match(await page.textContent('#complete .time'), /not kept/);
   assert.equal(await page.locator('#complete .earned').count(), 0);
-  assert.equal(await page.locator('#complete >> text="Next level"').count(), 0, 'the next level is still locked');
+  assert.deepEqual(await page.evaluate(() => [kye.store.cheated.join() === kye.keys[4], !!kye.store.best[kye.keys[4]]]), [true, false]);
+  assert.equal(await page.locator('#complete >> text="Next level"').count(), 1, 'the next level is open');
   assert.equal(await on(), 'false');
   assert.deepEqual((await told('level_complete')).map(e => [e.cheats, e.autoplay]), [[true, true]]);
   assert.deepEqual(sent, []);
@@ -1323,7 +1330,7 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['Autoplay: pl
   assert.equal(await on(), 'false');
   await down(page);
   await until(page, 'complete');
-  assert.equal(await page.evaluate(() => kye.store.finished), 5);
+  assert.deepEqual(await page.evaluate(() => [kye.store.finished, kye.store.cheated]), [5, []]);
   assert.deepEqual((await told('level_complete')).map(e => ['cheats' in e, 'autoplay' in e]), [[false, false]]);
   assert.equal(sent.length, 1);
   // The next level is not played as well.

@@ -95,11 +95,11 @@ export class Account {
         do {
           this.more = false;
           this.own();
-          const { best, boards, last, skipped } = this.store;
-          const r = await this.post('sync', { levels: { ...best, ...boards }, skipped, last: last && last.at ? last : null });
+          const { best, boards, last, skipped, cheated } = this.store;
+          const r = await this.post('sync', { levels: { ...best, ...boards }, skipped, cheated, last: last && last.at ? last : null });
           this.store.change(() => {
             const now = this.store.last;
-            this.store.merge(r.levels, r.skipped);
+            this.store.merge(r.levels, r.skipped, r.cheated);
             if (r.last && this.store.known.has(r.last.key) && (!now || r.last.at > now.at)) this.store.last = r.last;
           });
           ok = true;

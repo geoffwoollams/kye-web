@@ -41,7 +41,7 @@ export function showLevels(app) {
     s.querySelector('button').focus();
   }, oninput() {
     const pasted = /^\s*K64_\S+_K64\s*$/.test(search.value) && share.fromK64(search.value);
-    if (pasted) { app.onAccount = null; app.play(pasted, 'link'); return; }
+    if (pasted) { app.onAccount = null; app.play(pasted, 'text'); return; }
     const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
     let any = false;
     for (const r of rows) {
@@ -124,21 +124,21 @@ export function pickFile(accept) {
 // A replay that only the site has.
 export const notLoaded = () => (site ? t('This link only works at {address}.', { address: site }) : t('The replay could not be loaded. It may have been deleted.'));
 
-export function openAny(app, then = level => app.play(level, 'link'), more) {
+export function openAny(app, then = (level, how) => app.play(level, how), more) {
   const text = h('input', { type: 'text', placeholder: 'K64_…_K64', dir: 'ltr', autocomplete: 'off', spellcheck: false });
-  const go = levels => {
+  const go = (levels, how) => {
     if (!levels.length) return ui.note(t('No level was found in it.'));
     ui.close();
-    if (levels.length === 1) return then(levels[0]);
+    if (levels.length === 1) return then(levels[0], how);
     const pictures = levels.map(map), list = h('div', { class: 'inner' }, levels.map((l, n) =>
-      h('div', { class: 'level' }, h('button', { type: 'button', onclick: () => { ui.close(); then(l); } }, h('span', { class: 'n' }, String(n + 1)), pictures[n], h('span', { class: 't' }, h('b', { dir: 'auto' }, l.name || t('No name')), h('span', { dir: 'auto' }, l.hint))))));
+      h('div', { class: 'level' }, h('button', { type: 'button', onclick: () => { ui.close(); then(l, how); } }, h('span', { class: 'n' }, String(n + 1)), pictures[n], h('span', { class: 't' }, h('b', { dir: 'auto' }, l.name || t('No name')), h('span', { dir: 'auto' }, l.hint))))));
     const s = ui.screen('file', tn(levels.length, '{n} level', '{n} levels'), {}, h('div', { class: 'scroll' }, list));
     ui.open(s);
     drawSmall(app.sheet, list.parentElement, levels.map((l, n) => [list.children[n], pictures[n], () => l]));
     return s;
   };
   // The editor takes the level of a replay.
-  const play = replay => { ui.close(); if (more) then(replay.level); else app.watch(replay); };
+  const play = replay => { ui.close(); if (more) then(replay.level, 'replay'); else app.watch(replay); };
   ui.open(h('section', { class: 'screen center', role: 'dialog', 'aria-label': t('Open a level or a replay') }, h('div', { class: 'box' },
     h('h3', {}, t('Open a level or a replay')),
     h('label', { class: 'field' }, t('Paste a level (K64) or a link'), text),
@@ -150,14 +150,14 @@ export function openAny(app, then = level => app.play(level, 'link'), more) {
         if (replay) return play(replay);
         if (short) return ui.note(notLoaded());
         const level = m ? share.fromLink(m[2]) : share.fromK64(text.value);
-        go(level ? [level] : []);
+        go(level ? [level] : [], m ? 'link' : 'text');
       }),
       button(t('Choose a file'), 'yellow', async () => {
         const f = await pickFile('.k64,.kye,.kyereplay,text/plain,application/octet-stream');
         if (!f) return;
         const bytes = f.size > 5e6 ? [] : new Uint8Array(await f.arrayBuffer()), replay = replays.fromText(share.fromBytes(bytes));
         if (replay) play(replay);
-        else go(share.fromFile(bytes));
+        else go(share.fromFile(bytes), 'file');
       }, { 'data-first': true }), more,
       button(t('Cancel'), 'grey', ui.close)))), { over: true });
 }
@@ -306,6 +306,8 @@ export function showHelp(app) {
     site && events && h('p', {}, parts(t('When there is a connection, it tells {address} the same as the game there does, and that it is the single file:'), { address: link(site, site) })),
     app.account.events && h('p', {}, t('The game tells this site when it is started and when a level is started, restarted, finished (with the time) or lost (with the reason), whether it was chosen at random, and which cheats are on, together with a random number for this browser, the game\'s version and the kind of browser and system.')),
     app.account.events && h('p', {}, t('It also tells when you leave or skip a level, erase your progress, switch a cheat on or off, change the language, open the editor, pass a level on, open a link, watch a replay or install the game, and when you make an account, sign in or out, or delete the account. With that it sends the language of the game and whether you are signed in. If you are, everything it tells also has the number of your account, until you delete the account.')),
+    app.account.events && h('p', {}, t('It tells, too, when you change, play or keep a level in the editor and when you play a level that is not part of the game: where it came from, how the game ended and how long it took. Of a level in the editor it also says how many diamonds it has and whether it has level options, but the level itself is not sent.')),
+    !site && h('p', {}, ownLevels()), !site && h('p', {}, community()),
     app.account.replays && h('p', {}, t('When you finish a level for the first time or beat your best time, without cheats other than Unlock all levels, the replay is sent to this site: the level, when it was played, and every move. The ten fastest of each level are kept, without a name but with a code made from the random number of this browser, and may be used for level completion videos on our YouTube channel. They are not part of an account and stay when it is deleted.')),
     app.account.replays && h('p', {}, t('When you save a replay or copy a link to it, this site keeps a copy: the level, when it was played, and every move, with the same kind of code. Whoever has the link can watch it. Delete the replay under Levels, Replays, and the copy goes too, unless somebody else has saved the same one. The site also counts how often the replays it keeps are watched, with such a code for each player.')),
     h('p', {}, t('Kye for the web, version {version}.', { version: VERSION }), ' ', h('bdi', { dir: 'ltr', lang: 'en' }, 'Copyright (C) 2026 Geoff Woollams.'), ' ',
@@ -357,6 +359,9 @@ const input = app => (app.input.pads ? ', controller' : '') + (matchMedia('(poin
 export const signInButtons = (account, first) => account.providers.map((p, n) =>
   h('button', { type: 'button', class: 'brand ' + p, onclick: () => account.signIn(p), 'data-first': first && n === 0 }, h('i', { 'aria-hidden': 'true' }), h('span', {}, t('Sign in with {name}', { name: NAMES[p] }))));
 
+const ownLevels = () => t('Levels that you make in the editor can be saved in the account too. They stay on this site until you delete them or the account, and whoever runs the site can see them. The site also counts how often they are played, with a code made from the random number of each browser.');
+const community = () => t('If you tick the box for it when you save a level, the level is sent to this site, also without an account, and may later be shown to everybody on a Community Levels page, with its name and texts. Without an account it is kept with a code made from the random number of this browser. To take that back, save it in your account again without the tick, or write to us with Report a bug if you have none.');
+
 export function showAccount(app) {
   const { account, store } = app, body = h('div', { class: 'inner' });
   const tried = async (work, good) => {
@@ -371,7 +376,8 @@ export function showAccount(app) {
     if (!user) {
       parts.push(h('p', {}, t('Sign in to keep your progress in an account and continue on another device. What you have finished here is added to it.')),
         h('div', { class: 'stack' }, signInButtons(account, true)),
-        h('p', { class: 'soft' }, t('The account keeps the name, the ID number and the email address you have there, your best times, the levels you skipped or passed with cheats, and the level you played last. The email address is only used to fill in how to reach you in a bug report.')));
+        h('p', { class: 'soft' }, t('The account keeps the name, the ID number and the email address you have there, your best times, the levels you skipped or passed with cheats, and the level you played last. The email address is only used to fill in how to reach you in a bug report.')),
+        h('p', { class: 'soft' }, ownLevels()), h('p', { class: 'soft' }, community()));
     } else {
       parts.push(h('p', {}, t('Signed in as {name}.', { name: account.called })), h('p', {}, t('{n} of {all} levels finished', { n: store.finished, all: store.keys.length })),
         h('div', { class: 'buttons' }, button(t('Save now'), 'green', () => tried(() => account.sync(), t('Everything is saved.'))), button(t('Sign out'), 'grey', () => tried(() => account.signOut(false), t('Signed out. Your progress is in your account.'))),
@@ -387,7 +393,7 @@ export function showAccount(app) {
       parts.push(h('h3', {}, t('Your data')), h('div', { class: 'buttons' },
         h('a', { class: 'b blue', href: 'api/export.php', download: 'kye.json' }, t('Download')),
         button(t('Delete the account'), 'orange', async () => {
-          if (await ui.ask(t('Delete the account?'), t('The account and the progress saved in it will be deleted at once. The progress on this device stays.'), [[t('Keep'), 'green', false], [t('Delete'), 'orange', true]])) tried(() => account.remove(), t('The account was deleted.'));
+          if (await ui.ask(t('Delete the account?'), t('The account, with the progress and the levels saved in it, will be deleted at once. What is on this device stays.'), [[t('Keep'), 'green', false], [t('Delete'), 'orange', true]])) tried(() => account.remove(), t('The account was deleted.'));
         })));
     }
     fill(body, ...parts);

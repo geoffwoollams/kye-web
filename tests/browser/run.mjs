@@ -7,6 +7,7 @@ import path from 'node:path';
 import * as playwright from 'playwright';
 import { serve } from './serve.mjs';
 import { single } from './single.mjs';
+import { toLink, toFile } from '../../src/share.js';
 
 const root = path.join(import.meta.dirname, '../..');
 const version = fs.readFileSync(path.join(root, 'src/version.txt'), 'utf8').trim();
@@ -379,16 +380,16 @@ jobs.push(['editor: build, play, link, K64, file', 'chromium', { permissions: ['
   };
   const download = await save();
   assert.equal(download.suggestedFilename(), 'Made bhereb.k64');
+  const older = { name: 'older.kye', mimeType: 'text/plain', buffer: Buffer.from(toFile([await page.evaluate(() => kye.editor.level)])) };
   await page.click('#editor >> text="Save"');
-  await page.click('text=Save as .kye (older format)');
-  assert.match(await page.textContent('.screen:not([hidden]) >> text=Left out will be'), /time limit 1:30, 1 life, darkness/);
-  await page.keyboard.press('Escape');
-  await page.click('#editor >> text="Save"');
-  await page.click('text=Save as .kye (older format)');
-  const [old] = await Promise.all([page.waitForEvent('download'), page.click('button:text-is("Save as .kye")')]);
-  assert.equal(old.suggestedFilename(), 'Made bhereb.kye');
-  await page.click('#editor >> text="Save"');
+  assert.deepEqual(await page.locator('#save button').allTextContents(), ['Save as file', 'Keep in this browser', 'Cancel'], 'no account here');
   await page.click('text=Keep in this browser');
+  assert.match(await page.textContent('.screen:not([hidden]) >> text=It can get lost'), /cleared/);
+  assert(await page.locator('#editor').isVisible(), 'the editor stays behind both');
+  await page.click('.box >> text="Cancel" >> nth=-1');
+  assert.deepEqual([await top(page), await page.evaluate(() => kye.store.mine.length)], ['save', 0]);
+  await page.click('text=Keep in this browser');
+  await page.click('.box .orange:text-is("Keep in this browser")');
   await page.click('#editor >> text="New"');
   assert.equal(await page.textContent('#editor h2'), 'MYLEVEL');
   await page.click('#editor >> text="Open"');
@@ -420,9 +421,9 @@ jobs.push(['editor: build, play, link, K64, file', 'chromium', { permissions: ['
   await other.click('text=Main menu');
   await other.click('[data-go=levels]');
   await other.click('text="Open"');
-  for (const [file, time] of [[download, '01:30'], [old, '']]) {
+  for (const [file, time] of [[await download.path(), '01:30'], [older, '']]) {
     const [chooser] = await Promise.all([other.waitForEvent('filechooser'), other.click('text=Choose a file')]);
-    await chooser.setFiles(await file.path());
+    await chooser.setFiles(file);
     await until(other, 'game');
     assert.equal(await other.textContent('#level-name'), 'Made <b>here</b>');
     assert.match(await other.textContent('#time'), time ? /^01:(30|29)$/ : /^00:0\d$/);
@@ -1596,13 +1597,40 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['events and b
   assert.deepEqual((await got(1)).map(e => [e.event, e.level]), [['autoplay_stuck', 'FIRST']]);
   await page.evaluate(() => { kye.store.change(() => { kye.store.settings.autoplay = false; }); kye.applySettings(); kye.toMenu(); });
   await got(1);
-  // Levels from elsewhere and tests in the editor are not counted.
+  // Levels from elsewhere count apart, and only say where they are from and how it ends.
   await play(page, board('K*'));
   await page.keyboard.press('r');
   await page.keyboard.press('ArrowRight');
   await until(page, 'complete');
+  const own = list => list.map(e => { assert(!('level' in e)); return [e.event, e.reason, e.time > 0]; });
+  assert.deepEqual(own(await got(2)), [['custom_result', 'won', true], ['custom_started', 'link', false]], 'trying again before the end is the same game');
+  await page.click('#complete >> text="Play again"');
+  await page.evaluate(() => { kye.world().fail('Test'); });
+  assert.deepEqual(own(await got(2)).map(e => e.slice(0, 2)), [['custom_result', 'lost: Test'], ['custom_started', 'link']]);
+  await page.evaluate(() => kye.toMenu());
+  await page.click('[data-go=editor]');
+  await page.evaluate(() => kye.editor.keep());
+  assert.deepEqual(own(await got(1)), [['editor_opened', undefined, false]], 'nothing was changed');
+  await page.evaluate(() => { const { editor } = kye; editor.pick('diamond'); editor.put({ x: 9, y: 9 }, 'put'); editor.keep(); editor.put({ x: 9, y: 12 }, 'put'); editor.keep(); editor.level.options = { time: 90 }; });
+  assert.deepEqual(own(await got(1)), [['editor_changed', 'empty level', false]], 'once');
+  await page.click('#editor >> text=Play');
+  await page.waitForFunction(() => kye.world().elapsed > 5);
+  await page.keyboard.press('Escape');
+  await page.click('text=Back to the editor');
+  assert.deepEqual(own(await got(2)), [['editor_play', '2 diamonds, level options', false], ['editor_result', 'left', true]]);
+  await page.click('#editor >> text="Save"');
+  assert.equal(await page.locator('#save >> text="Save in your account"').count(), 0, 'nobody is signed in');
+  await page.click('text=Keep in this browser');
+  await page.click('.box .orange:text-is("Keep in this browser")');
+  assert.deepEqual(own(await got(1)), [['editor_saved', 'browser', false]]);
   await page.waitForTimeout(200);
   assert.deepEqual(events, []);
+  await page.evaluate(() => kye.toMenu());
+  await got(0);
+  events.length = 0;
+  await play(page, board('K*'));
+  await page.keyboard.press('ArrowRight');
+  await until(page, 'complete');
 
   await page.evaluate(() => { kye.store.change(() => { delete kye.store.settings.god; }); }); // only the main switch is on
   await page.click('#complete >> text="Main menu"');
@@ -1686,15 +1714,15 @@ jobs.push(['a level with a name in another script', 'chromium', { acceptDownload
     const k64 = await page.evaluate(() => navigator.clipboard.readText());
     await button('#level-menu', 'Done');
     await button('#editor', 'Save');
-    const files = [await download('#save', 'Save as .k64')];
-    await button('#editor', 'Save');
-    files.push(await download('#save', 'Save as .kye (older format)'));
-    assert.deepEqual(files.map(f => f.suggestedFilename()), [name + '.k64', name + '.kye']);
+    const files = [await download('#save', 'Save as file')];
+    assert.deepEqual(files.map(f => f.suggestedFilename()), [name + '.k64']);
+    const older = { name: name + '.kye', mimeType: 'text/plain', buffer: Buffer.from(toFile([await page.evaluate(() => kye.editor.level)])) };
     await button('#editor', 'Save');
     await button('#save', 'Keep in this browser');
+    await page.click('.box .orange:text-is("Keep in this browser")');
     await button('#editor', 'New');
     const back = async (what, get) => { await button('#editor', 'Open'); await get(); await page.waitForFunction(() => kye.editor.level && kye.editor.level.name !== 'MYLEVEL'); assert.equal(await page.textContent('#editor h2'), name, what); await button('#editor', 'New'); };
-    for (const f of files) await back(f.suggestedFilename(), async () => { const [c] = await Promise.all([page.waitForEvent('filechooser'), button('.box', 'Choose a file')]); await c.setFiles(await f.path()); });
+    for (const f of [await files[0].path(), older]) await back('file', async () => { const [c] = await Promise.all([page.waitForEvent('filechooser'), button('.box', 'Choose a file')]); await c.setFiles(f); });
     for (const text of [link, k64]) await back('text', async () => { await page.fill('.box input', text); await button('.box', 'Open'); });
     await back('kept', async () => { await button('.box', 'My levels'); await page.locator('#mine .level button', { hasText: name }).first().click(); });
     const other = await open(link.slice(link.indexOf('#')));
@@ -1865,15 +1893,18 @@ async function tour(page, say, look) {
   await escape();
   await press('#editor', 'Save');
   await press('#save', 'Keep in this browser');
-  await press('#editor', 'Save');
-  await page.locator('#save button').nth(2).click();
-  await look('save-old');
-  await escape();
+  await look('save-here');
+  await page.locator('.box .orange').last().click();
   await press('#editor', 'Open');
   await look('editor-open');
   await press('.box', 'My levels');
   await look('mine');
   await escape();
+  await page.evaluate(() => { kye.held = kye.account.user; kye.account.user = null; });
+  await press('#editor', 'Save');
+  await look('save-guest');
+  await escape();
+  await page.evaluate(() => { kye.account.user = kye.held; });
   await page.evaluate(() => { kye.editor.level.hint = 'changed'; });
   await press('#editor', 'New');
   await look('unsaved');
@@ -2138,6 +2169,7 @@ for (const [code, from, w, hh, touch] of [...sizes, ...others]) {
   jobs.push([`fits ${w} × ${hh}, ${name}`, 'chromium', { locale: 'en', viewport: { width: w, height: hh }, hasTouch: touch, isMobile: touch, deviceScaleFactor: touch ? 3 : 1, serviceWorkers: 'block' }, async ({ open, context }) => {
     await account(context);
     await context.route('**/log.php', r => r.fulfill({ body: 'ok' }));
+    await context.route('**/api/levels.php', r => r.fulfill({ json: { levels: [{ id: 1, text: toLink({ name: '1', hint: '', message: '', rows: board('K*') }) }] } }));
     const say = await speak(context, from, code);
     await context.addInitScript(code => { if (!localStorage.getItem('kye')) localStorage.setItem('kye', JSON.stringify({ settings: { language: code } })); }, code);
     const page = await open();

@@ -2,6 +2,7 @@
 import { t } from './i18n.js';
 import * as replays from './replay.js';
 import { site, events } from './files.js';
+import { toLink, clean } from './share.js';
 
 // A browser that a program drives, as in tests, sends no events, replays or bug reports.
 const driven = () => navigator.webdriver === true;
@@ -9,6 +10,11 @@ const driven = () => navigator.webdriver === true;
 const API = 'api/';
 
 export const NAMES = { google: 'Google', microsoft: 'Microsoft', discord: 'Discord' };
+
+const sha256 = async text => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))), b => b.toString(16).padStart(2, '0')).join('');
+
+// The same for a level wherever it comes from.
+export const levelCode = level => toLink(clean(level));
 
 export class Account {
   constructor(store) {
@@ -19,6 +25,7 @@ export class Account {
     this.events = '';
     this.replays = false; // whether the server keeps replays
     this.views = []; // replays that were watched before it was known whether the server keeps them
+    this.plays = []; // levels that were played before it was known whether there is a server
     this.waiting = []; // events that could not be sent yet
     this.reached = false;
     this.busy = null;
@@ -50,6 +57,7 @@ export class Account {
       this.reached = true;
       this.flush();
       for (const v of this.views.splice(0)) this.watched(...v);
+      for (const l of this.plays.splice(0)) this.playedLevel(l);
       this.forget();
       // The answer brought the cookie back as it was when it was asked.
       if (this.store.bake()) this.later();
@@ -222,9 +230,28 @@ export class Account {
     if (!this.reached) { if (this.views.push([code, key]) > 20) this.views.shift(); return; }
     if (!this.replays) return;
     try {
-      const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code));
-      await this.replayPost('watched', { hash: Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join(''), key }, 15, 'same-origin');
+      await this.replayPost('watched', { hash: await sha256(code), key }, 15, 'same-origin');
     } catch (e) { /* not counted */ }
+  }
+
+  // The levels in the account: { id, text, share: whether others may see it }, the newest first. change: { save: text, share, id: the one it replaces } or { delete: id }.
+  async levels(change) {
+    const { levels } = await this.post('levels', change);
+    if (!Array.isArray(levels)) throw new Error('no levels');
+    return levels.filter(l => l && Number.isInteger(l.id) && typeof l.text === 'string');
+  }
+
+  // A level for the page of community levels, from somebody without an account.
+  async shareLevel(level) {
+    if (driven()) throw new Error('driven');
+    await this.replayPost('share', { level: levelCode(level) });
+  }
+
+  // The site counts how often the levels it keeps are played. It is told only the hash, which says nothing about any other level.
+  async playedLevel(level) {
+    if (site || driven()) return;
+    if (!this.reached) { if (this.plays.push(level) > 20) this.plays.shift(); return; }
+    try { await this.replayPost('played', { hash: await sha256(levelCode(level)) }, 15, 'same-origin'); } catch (e) { /* not counted */ }
   }
 
   // The server keeps the fastest ones of each level.

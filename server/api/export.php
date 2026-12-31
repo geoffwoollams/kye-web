@@ -33,6 +33,10 @@ run('GET', static function (): void {
     foreach (query('SELECT level_key, created_at FROM cheated WHERE user_id = ? ORDER BY level_key', [$userId]) as $row) {
         $cheated[$row['level_key']] = $date($row['created_at']);
     }
+    $own = [];
+    foreach (query('SELECT name, level, share, created_at, updated_at FROM user_levels WHERE user_id = ? ORDER BY id', [$userId]) as $row) {
+        $own[] = ['name' => $row['name'], 'link' => origin() . config()['base'] . '#level=' . $row['level'], 'community' => $row['share'] === 1, 'created' => $date($row['created_at']), 'updated' => $date($row['updated_at'])];
+    }
     $data = [
         'created' => $date($user['created_at']),
         'sign_ins' => array_map(
@@ -53,6 +57,7 @@ run('GET', static function (): void {
         'levels' => (object) $levels,
         'skipped' => (object) $skipped,
         'cheated' => (object) $cheated,
+        'own_levels' => $own,
     ];
     header('Content-Disposition: attachment; filename="kye-export.json"');
     send(200, $data);

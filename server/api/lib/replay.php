@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Kye;
 
 const REPLAYS_KEPT = 10;
+const LEVELS_KEPT = 200; // in an account, or from one browser without an account
 
 // What stands at the beginning of a replay (src/replay.js describes the format), or null if it isn't one.
 function replay_head(string $text): ?array
@@ -96,4 +97,19 @@ function need_replays(): void
     if ((config()['replays'] ?? false) !== true) {
         throw new Fail(404, 'not-found');
     }
+}
+
+/** The name of a level as it stands in links (src/share.js describes the format). Empty: it is none, or has no name. */
+function level_name(string $text): string
+{
+    if (!preg_match('/^[A-Za-z0-9_-]{10,8000}$/D', $text)) {
+        return '';
+    }
+    $level = (string) base64_decode(strtr($text, '-_', '+/'), true);
+    if ($level === '' || level_board($level) === '') {
+        return '';
+    }
+    // No control characters, nor those that change the direction of the text around them.
+    $name = preg_replace('/\p{C}+/u', ' ', substr(explode("\n", $level, 2)[0], 1)) ?? '';
+    return trim(mb_substr($name, 0, 300, 'UTF-8'));
 }

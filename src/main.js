@@ -1,6 +1,6 @@
 import { World, STEPS_PER_SECOND } from './engine/world.js';
 import { Keys } from './engine/keys.js';
-import { WIDTH, HEIGHT, parseLevel, canBeWon } from './engine/level.js';
+import { WIDTH, HEIGHT, parseLevel, canBeWon, countDiamonds } from './engine/level.js';
 import { View, drawIcon } from './view/view.js';
 import { Clock, STEP } from './clock.js';
 import { Input, calm, still } from './input.js';
@@ -29,10 +29,10 @@ window.kye = app;
 
 const canvas = $('board'), clock = new Clock(), keys = new Keys(), input = new Input();
 let view = null, world = null, running = false, settle = 0, asked = 0;
-// What is being played. key: a built-in level; from: 'editor' or 'link' for the others, which keep no best time. from: 'replay' with
+// What is being played. key: a built-in level; from: 'editor', 'link', 'file' or 'text' for the others, which keep no best time. from: 'replay' with
 // replay: nobody plays, it is only watched.
 let game = { key: null, level: null, from: '' }, played = false;
-let begun = false; // whether a built-in level was started and is neither finished nor lost
+let begun = false; // whether a level was started and is neither finished nor lost
 let recorder = null, player = null, speed = 1, halted = false; // halted: a replay that a tap has stopped
 const auto = new Autoplay();
 
@@ -252,11 +252,19 @@ function cheat() {
 
 // Only the built-in levels are counted. Names as Kye for Unity sends them.
 function tell(event, level, more) {
-  if (!game.key) return;
+  if (game.key) app.account.report(event, { level, ...more, ...helped() });
+}
+
+// Of the others only that they are played, from where, and how it ends: never the level or its name.
+function tellOwn(what, more) {
+  if (!game.key && !game.replay) app.account.report((game.from === 'editor' ? 'editor_' : 'custom_') + what, { ...more, ...helped() });
+}
+
+function helped() {
   const byAuto = !!recorder && recorder.auto, on = [...app.store.cheats, ...(byAuto ? ['autoplay'] : []), ...(recorder && recorder.back ? ['back'] : [])];
   // One that was on earlier in this level and is off by now.
   if (world.cheated && !on.some(c => c !== 'unlock')) on.push('earlier');
-  app.account.report(event, { level, ...more, ...(on.length && { cheats: true, which: on.join(', ') }), ...(byAuto && { autoplay: true }) });
+  return { ...(on.length && { cheats: true, which: on.join(', ') }), ...(byAuto && { autoplay: true }) };
 }
 
 // The level that was played is given up for something else.
@@ -264,6 +272,7 @@ function left() {
   if (!begun) return;
   begun = false;
   tell('level_quit', game.level.name, soFar());
+  tellOwn('result', { reason: 'left', ...soFar() });
 }
 
 function soFar() {
@@ -297,9 +306,18 @@ function play(level, from) {
   auto.stop();
   ui.closeAll();
   start({ key: null, level, from });
+  startOwn();
   resume();
   if (!canBeWon(level)) ui.note(t('This level has no diamonds. It can be played, but not completed.'));
   else if (level.options) ui.note(t('In this level: {rules}.', { rules: i18n.list(optionTexts(level.options)) }));
+}
+
+// A level that isn't built in was started. Trying it again before it is over is the same game.
+function startOwn() {
+  const { level, from } = game, diamonds = countDiamonds(level);
+  begun = true;
+  tellOwn(from === 'editor' ? 'play' : 'started', { reason: from === 'editor' ? [`${diamonds} diamond${diamonds === 1 ? '' : 's'}`, level.options && 'level options'].filter(Boolean).join(', ') : from });
+  app.account.playedLevel(level);
 }
 
 // ---- Replays ------------------------------------------------------------------------------------------------------
@@ -366,9 +384,11 @@ function restart() {
 
 function again() {
   tell('level_restarted', game.level.name);
-  begun = !!game.key;
+  const over = !begun;
   ui.closeAll();
   start(game);
+  if (game.key) begun = true;
+  else if (over && !game.replay) startOwn();
   resume();
 }
 
@@ -418,7 +438,7 @@ const ACTIONS = {
   account: () => showAccount(app),
 };
 
-Object.assign(app, { playKey, play, watch, replayOf, levelOf, applySettings, input, edit(key) { app.account.report('editor_opened', { level: key }); app.editor.open(levelOf(key)); }, toMenu, world: () => world, game: () => game });
+Object.assign(app, { playKey, play, left, watch, replayOf, levelOf, applySettings, input, edit(key) { app.account.report('editor_opened', { level: key }); app.editor.open(levelOf(key)); }, toMenu, world: () => world, game: () => game });
 app.editor = new Editor(app);
 
 // ---- The bar ------------------------------------------------------------------------------------------------------
@@ -484,7 +504,7 @@ function goBack() {
   world = before;
   cheat();
   view.start();
-  begun = !!game.key;
+  begun = true;
   resume();
   bar(true);
 }
@@ -611,6 +631,7 @@ function ended() {
   }
   begun = false;
   tell(won ? 'level_complete' : 'level_failed', name, more);
+  tellOwn('result', won ? { reason: 'won', ...more } : { ...soFar(), reason: 'lost: ' + world.reason });
   const editor = game.from === 'editor', menu = button(t('Main menu'), 'grey', toMenu);
   const save = replay && button(t('Save replay'), 'yellow', () => { if (keepReplay(replay)) save.textContent = t('Replay saved'); });
   const s = showResult({

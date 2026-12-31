@@ -31,7 +31,11 @@ export const current = () => (stack.length ? stack[stack.length - 1] : null);
 function visible() {
   const top = current();
   menu().hidden = !top || top.element !== menu();
-  for (const s of holder().children) s.hidden = !top || (s !== top.element && !(top.over && s === stack[stack.length - 2]?.element));
+  // The one on top, and those below as far as each lies over the next.
+  let n = stack.length - 1;
+  while (n > 0 && stack[n].over) n--;
+  const shown = stack.slice(Math.max(0, n)).map(s => s.element);
+  for (const s of holder().children) s.hidden = !shown.includes(s);
 }
 
 // element: a section.screen; back: what Escape does; over: the screen below stays visible; make: makes it again when the

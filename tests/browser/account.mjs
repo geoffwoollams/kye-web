@@ -185,6 +185,75 @@ async function all(kind) {
   await e.signIn('google', tag);
   await e.page.waitForFunction(k => kye.levelOf(k).name === document.getElementById('level-name').textContent, keys[7]);
 
+  // A level from the editor is kept in the account, shows on the other device, and is counted when somebody plays it.
+  const drawn = (d, rows) => d.page.evaluate(put => { kye.editor.replace({ ...kye.editor.level, name: 'Shared <b>' }, 'empty level'); kye.editor.pick('diamond'); for (const [x, y] of put) kye.editor.put({ x, y }, 'put'); kye.editor.keep(); }, rows);
+  const keep = async d => { await d.page.click('#editor >> text="Save"'); await d.page.click('#save >> text="Save in your account"'); };
+  const note = (d, text) => d.page.waitForFunction(t => document.getElementById('note').textContent.includes(t), text);
+  await e.page.evaluate(() => kye.toMenu());
+  await e.page.click('[data-go=editor]');
+  await drawn(e, [[9, 9]]);
+  await keep(e);
+  await note(e, 'Saved in your account');
+  assert.deepEqual(await e.page.evaluate(() => kye.account.levels().then(l => l.map(x => x.share))), [false], 'only shared when asked');
+  assert(e.told.includes('editor_changed,empty level,true') && e.told.includes('editor_saved,account,true'), e.told.join(' '));
+  await e.page.click('#editor >> text="Play"');
+  await e.page.waitForFunction(() => kye.game().from === 'editor');
+  await e.page.evaluate(() => kye.editor.back());
+  await e.page.waitForSelector('#editor');
+  await drawn(e, [[10, 9]]);
+  await e.page.click('#editor >> text="Save"');
+  await e.page.check('#save .tick input');
+  await e.page.click('#save >> text="Save in your account"');
+  await e.page.click('text="Replace it"');
+  await e.page.waitForFunction(() => !document.getElementById('save'));
+  await e.page.click('#editor >> text="Save"');
+  await e.page.waitForFunction(() => document.querySelector('#save .tick input').checked);
+  await e.page.keyboard.press('Escape');
+  assert.deepEqual(await e.page.evaluate(() => kye.account.levels().then(l => l.map(x => x.share))), [true]);
+  const g = await device(browser, name + ' G');
+  await g.open();
+  await g.signIn('google', tag);
+  await g.page.click('[data-go=editor]');
+  await g.page.click('#editor >> text="Open"');
+  await g.page.click('text="My levels"');
+  await g.page.waitForSelector('#mine .level');
+  assert.deepEqual(await g.page.locator('#mine .level .t').allInnerTexts().then(l => l.map(x => x.split(/\n+/).filter(Boolean))), [['Shared <b>', 'In your account']]);
+  await g.page.waitForFunction(() => document.querySelector('#mine canvas.map').width > 0);
+  await g.page.locator('#mine .level button').first().click();
+  assert.equal(await g.page.evaluate(() => kye.editor.level.rows.join('').split('*').length - 1), 2);
+  await g.page.click('#editor >> text="Open"');
+  await g.page.click('text="My levels"');
+  await g.page.click('#mine .level >> text="Delete"');
+  await g.page.click('.box >> text="Delete"');
+  await g.page.waitForFunction(() => document.querySelector('#mine') && !document.querySelector('#mine .level'));
+  assert.deepEqual(await e.page.evaluate(() => kye.account.levels()), []);
+  await g.page.context().close();
+  await e.page.evaluate(() => { kye.toMenu(); });
+
+  // Without an account a level that is saved as a file is sent too, but only with the tick.
+  const s = await device(browser, name + ' S');
+  await s.open();
+  await s.page.click('[data-go=editor]');
+  await drawn(s, [[8, 8]]);
+  const sent = [];
+  s.page.on('request', r => { if (/share\.php/.test(r.url())) sent.push(JSON.parse(r.postData())); });
+  const asFile = async () => { await Promise.all([s.page.waitForEvent('download'), s.page.click('#save >> text="Save as file"')]); };
+  await s.page.click('#editor >> text="Save"');
+  await asFile();
+  await s.page.waitForFunction(() => !document.getElementById('save'));
+  await s.page.click('#editor >> text="Save"');
+  await s.page.check('#save .tick input');
+  await asFile();
+  await note(s, 'Saved, and sent for the Community Levels page.');
+  assert.deepEqual(sent.map(x => Object.keys(x).sort()), [['level', 'pid']]);
+  await s.page.click('#editor >> text="Save"');
+  await s.page.check('#save .tick input');
+  await s.page.click('#save >> text="Keep in this browser"');
+  await s.page.click('.box .orange:text-is("Keep in this browser")');
+  await note(s, 'Saved, and sent for the Community Levels page.');
+  assert.equal(sent.length, 2);
+  await s.page.context().close();
+
   // A bug report reaches the server.
   await e.page.click('[data-go=settings]');
   await e.page.click('text=Report a bug');

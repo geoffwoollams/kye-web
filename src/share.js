@@ -99,4 +99,5 @@ export function fileName(name) {
   return out.trim() || 'level';
 }
 
+// The game only reads .kye files; its tests write them.
 export const toFile = levels => [levels.length, ...levels.map(l => levelText({ ...l, options: null }).replace(/\n$/, ''))].join('\n').replace(/\n/g, '\r\n') + '\r\n';

@@ -140,6 +140,35 @@ CREATE TABLE replay_views (
     PRIMARY KEY (hash, viewer)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- The levels that players made and saved in their accounts, or allowed to be shown to others without having one.
+CREATE TABLE user_levels (
+    id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    user_id    BIGINT UNSIGNED NULL COMMENT 'NULL: no account',
+    player     BINARY(16) NULL COMMENT 'Without an account: as in replays',
+    name       VARCHAR(300) NOT NULL,
+    level      VARCHAR(8000) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'As in links',
+    hash       BINARY(32) NOT NULL COMMENT 'SHA-256 of level',
+    share      TINYINT UNSIGNED NOT NULL COMMENT '1: the player allows it to be shown to others',
+    created_at INT UNSIGNED NOT NULL,
+    updated_at INT UNSIGNED NOT NULL,
+    PRIMARY KEY (id),
+    KEY user_id (user_id),
+    KEY player (player),
+    KEY hash (hash),
+    CONSTRAINT user_levels_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- How often each player has played one of them.
+CREATE TABLE level_plays (
+    level_id BIGINT UNSIGNED NOT NULL,
+    player   BINARY(16) NOT NULL COMMENT 'As in replays',
+    own      TINYINT UNSIGNED NOT NULL COMMENT '1: by the one whose level it is',
+    plays    INT UNSIGNED NOT NULL,
+    last_at  INT UNSIGNED NOT NULL,
+    PRIMARY KEY (level_id, player, own),
+    CONSTRAINT level_plays_level FOREIGN KEY (level_id) REFERENCES user_levels (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- The providers' public keys.
 CREATE TABLE signing_keys (
     provider   VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,

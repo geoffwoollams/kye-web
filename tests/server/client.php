@@ -470,6 +470,75 @@ $a = $other->post('sync.php', ['levels' => ['zoo' => 5000], 'cheated' => ['zoo',
 check('one with a time is none of them any more', $a->json()['cheated'] === ['first', 'second'], $a->body);
 check('nor when another device still says so', $other->post('sync.php', ['levels' => new stdClass(), 'cheated' => ['zoo']])->json()['cheated'] === ['first', 'second']);
 check('the download has those too', array_keys($other->get('export.php')->json()['cheated']) === ['first', 'second']);
+
+echo "# Levels of players\n";
+// As in links: 1 or 2, the texts, then the board; a run of the same item is (128 + times, item).
+$a_level = static fn(string $name, string $item = '*', string $start = "\x01"): string => rtrim(strtr(base64_encode("$start$name\nhint\nend\n" . ($start === "\x02" ? "{\"time\":9}\n" : '') . 'K' . $item . str_repeat("\xff ", 4) . "\xda "), '+/', '-_'), '=');
+$one = $a_level('One');
+check('no levels yet', ($a = $b->post('levels.php', new stdClass()))->body === '{"levels":[]}', $a);
+$a = $b->post('levels.php', ['save' => $one]);
+$first = $a->json()['levels'][0]['id'] ?? 0;
+check('a level is saved', $a->status === 200 && $a->json() === ['levels' => [['share' => false, 'id' => $first, 'text' => $one]]], $a);
+$two = $a_level("Zw\u{f6}lf <b>\u{202e}", '5', "\x02");
+$a = $b->post('levels.php', ['save' => $two]);
+check('and another, with options', array_column($a->json()['levels'], 'text') === [$two, $one], $a);
+check('its name is read from it', sql("SELECT name FROM user_levels WHERE id <> $first") === [["Zw\u{f6}lf <b>"]], sql('SELECT name FROM user_levels'));
+check('another player sees none of them', $other->post('levels.php', new stdClass())->body === '{"levels":[]}');
+$other->post('levels.php', ['delete' => $first]);
+$a = $other->post('levels.php', ['save' => $a_level('Taken'), 'id' => $first]);
+check('nor changes or deletes one', count($a->json()['levels']) === 1 && $a->json()['levels'][0]['id'] !== $first && array_column($b->post('levels.php', new stdClass())->json()['levels'], 'id')[1] === $first, $a);
+foreach (['text' => 'nonsense!', 'no level' => 'AAAAAAAAAAAAAAAA', 'a list' => [$one], 'no name' => $a_level(''), 'too long' => str_repeat('A', 8001), 'a number' => 5, 'cut off' => substr($one, 0, -4)] as $what => $wrong) {
+    check("not saved: $what", is_error($a = $b->post('levels.php', ['save' => $wrong]), 400, 'bad-request'), $a);
+}
+check('a strange number is refused', is_error($b->post('levels.php', ['delete' => "$first"]), 400, 'bad-request') && is_error($b->post('levels.php', ['save' => $one, 'id' => [1]]), 400, 'bad-request'));
+check('sharing is yes or no', is_error($b->post('levels.php', ['save' => $one, 'share' => 1]), 400, 'bad-request'));
+check('levels need a session', is_error((new Browser())->post('levels.php', '{}', ['Content-Type: application/json', 'Origin: ' . SITE]), 401, 'signed-out'));
+check('and the right page', is_error($b->post('levels.php', '{}', ['Content-Type: application/json', 'Origin: ' . SITE]), 403, 'csrf'));
+$plays = static fn(): array => sql("SELECT own, plays FROM level_plays WHERE level_id = $first ORDER BY own, plays");
+$play = static fn(Browser $by, int $who, string $level) => $by->post('played.php', ['pid' => md5((string) $who), 'hash' => hash('sha256', $level)], ['Content-Type: application/json', 'Origin: ' . SITE]);
+$stranger = new Browser();
+$play($stranger, 1, $one); $play($stranger, 1, $one); $play($other, 2, $one); $a = $play($b, 3, $one);
+check('plays are counted for each player, those of its maker apart', $a->json() === ['ok' => true] && $plays() === [[0, 1], [0, 2], [1, 1]], [$a, $plays()]);
+$rows = number('SELECT COUNT(*) FROM level_plays');
+check('a level that nobody saved is not counted', $play($stranger, 1, $a_level('Unknown'))->json() === ['ok' => true] && number('SELECT COUNT(*) FROM level_plays') === $rows);
+foreach ([['pid' => 'x', 'hash' => str_repeat('a', 64)], ['pid' => md5('1'), 'hash' => 'x'], ['pid' => md5('1')], ['pid' => md5('1'), 'hash' => [1]]] as $i => $data) {
+    check("play $i is refused", is_error($a = $stranger->post('played.php', $data, ['Content-Type: application/json', 'Origin: ' . SITE]), 400, 'bad-request'), $a);
+}
+foreach (['levels.php', 'played.php', 'share.php'] as $path) {
+    check("$path from another site is refused", is_error($a = $b->post($path, '{}', ['Content-Type: application/json', 'Origin: https://evil.example']), 403, 'origin'), $a);
+    check("$path is a POST", $b->get($path)->status === 405);
+}
+$changed = $a_level('One', 'e');
+$a = $b->post('levels.php', ['save' => $changed, 'share' => true, 'id' => $first]);
+check('a level is replaced and keeps its plays', count($a->json()['levels']) === 2 && in_array(['share' => true, 'id' => $first, 'text' => $changed], $a->json()['levels'], true) && count($plays()) === 3, $a);
+$a = $b->get('export.php')->json()['own_levels'];
+check('the download has the levels', array_column($a, 'name') === ['One', "Zw\u{f6}lf <b>"] && array_column($a, 'community') === [true, false] && str_ends_with($a[0]['link'], '/game/#level=' . $changed), $a);
+$a = $b->post('levels.php', ['delete' => $first]);
+check('a level is deleted with its plays', array_column($a->json()['levels'], 'text') === [$two] && $plays() === [], $a);
+// Without an account.
+$give = static fn(int $who, mixed $level) => $stranger->post('share.php', ['pid' => md5((string) $who), 'level' => $level], ['Content-Type: application/json', 'Origin: ' . SITE]);
+$given = static fn(): array => sql('SELECT name, level, share FROM user_levels WHERE user_id IS NULL ORDER BY id');
+$third = $a_level('Third');
+$a = $give(1, $third);
+check('a level without an account is kept to be shared', $a->json() === ['ok' => true] && $given() === [['Third', $third, 1]], [$a, $given()]);
+$give(1, $a_level('Third', 'e')); $give(2, $third); $give(1, $a_level('Fourth'));
+check('the same name from the same browser replaces it', $given() === [['Third', $a_level('Third', 'e'), 1], ['Third', $third, 1], ['Fourth', $a_level('Fourth'), 1]], $given());
+check('no account has it', array_column($b->post('levels.php', new stdClass())->json()['levels'], 'text') === [$two]);
+$play($stranger, 2, $third); $play($stranger, 5, $third);
+check('its plays are counted, those of its maker apart', sql('SELECT own, plays FROM level_plays p JOIN user_levels l ON l.id = p.level_id WHERE l.user_id IS NULL ORDER BY own') === [[0, 1], [1, 1]]);
+foreach ([$a_level(''), 'nonsense!', [1], null] as $i => $wrong) {
+    check("wrong level $i is not shared", is_error($a = $give(1, $wrong), 400, 'bad-request'), $a);
+}
+check('nor one from nobody', is_error($stranger->post('share.php', ['pid' => 'x', 'level' => $third], ['Content-Type: application/json', 'Origin: ' . SITE]), 400, 'bad-request'));
+sql('DELETE FROM user_levels WHERE user_id IS NULL');
+fresh_limits();
+$user = number('SELECT user_id FROM user_levels WHERE level = ?', [$two]);
+sql("INSERT INTO user_levels (user_id, name, level, hash, share, created_at, updated_at) SELECT $user, 'x', 'x', REPEAT('x', 32), 0, 1, 1 FROM seq_1_to_199");
+check('an account holds 200 of them', is_error($a = $b->post('levels.php', ['save' => $one]), 409, 'full'), $a);
+$there = $b->post('levels.php', new stdClass())->json()['levels'][0]['id'];
+check('one can still be replaced', $b->post('levels.php', ['save' => $one, 'id' => $there])->status === 200);
+sql("DELETE FROM user_levels WHERE user_id = $user");
+fresh_limits();
 $all = array_fill_keys($levels, 0x7fffffff);
 $a = $other->post('sync.php', ['levels' => $all]);
 check('every level at once', $a->status === 200 && count($a->json()['levels']) === count($levels));
@@ -577,7 +646,7 @@ $b->post('sync.php', ['levels' => ['first' => 1234], 'last' => ['key' => 'first'
 $a = $b->get('export.php');
 $data = $a->json();
 check('export', $a->status === 200 && $a->header('content-disposition') === 'attachment; filename="kye-export.json"'
-    && array_keys($data) === ['created', 'sign_ins', 'sessions', 'last', 'levels', 'skipped', 'cheated'] && $data['levels']['first']['best_ms'] === 1234
+    && array_keys($data) === ['created', 'sign_ins', 'sessions', 'last', 'levels', 'skipped', 'cheated', 'own_levels'] && $data['levels']['first']['best_ms'] === 1234
     && $data['last'] === ['key' => 'first', 'at' => '2023-11-14T22:13:20Z'] && $data['sign_ins'][0]['provider'] === 'discord'
     && $data['sign_ins'][0]['subject'] === 'linker-d' && $data['sign_ins'][0]['email'] === 'linker-d@example.com' && count($data['sessions']) >= 1, $a->body);
 check('export has no secrets', !str_contains($a->body, $b->cookies[S][0]) && !str_contains($a->body, (string) $b->csrf));
@@ -602,15 +671,16 @@ $b->signIn('discord', 'linker-d');
 $b->session();
 $b->get('login.php?provider=google&link=1');
 $b->post('sync.php', ['levels' => new stdClass(), 'skipped' => ['zoo'], 'cheated' => ['second']]);
+$b->post('levels.php', ['save' => $a_level('Gone soon')]);
 $id = number("SELECT user_id FROM identities WHERE subject = 'linker-d'");
 check('delete asks for the word', is_error($b->post('delete.php', ['confirm' => true]), 400, 'confirm') && is_error($b->post('delete.php', new stdClass()), 400, 'confirm'));
 $left = static fn(): array => array_map(static fn(string $q): int => number($q, [$id]), [
-    'SELECT COUNT(*) FROM users WHERE id = ?', 'SELECT COUNT(*) FROM identities WHERE user_id = ?', 'SELECT COUNT(*) FROM progress WHERE user_id = ?', 'SELECT COUNT(*) FROM skips WHERE user_id = ?', 'SELECT COUNT(*) FROM cheated WHERE user_id = ?',
+    'SELECT COUNT(*) FROM users WHERE id = ?', 'SELECT COUNT(*) FROM identities WHERE user_id = ?', 'SELECT COUNT(*) FROM progress WHERE user_id = ?', 'SELECT COUNT(*) FROM skips WHERE user_id = ?', 'SELECT COUNT(*) FROM cheated WHERE user_id = ?', 'SELECT COUNT(*) FROM user_levels WHERE user_id = ?',
     'SELECT COUNT(*) FROM sessions WHERE user_id = ?', 'SELECT COUNT(*) FROM sign_ins WHERE link_user_id = ?']);
 $had = $left();
 $users = number('SELECT COUNT(*) FROM users');
 $a = $b->post('delete.php', ['confirm' => 'delete']);
-check('delete removes every row', $a->json() === ['ok' => true] && !in_array(0, $had, true) && $left() === [0, 0, 0, 0, 0, 0, 0] && !isset($b->cookies[S]), [$had, $left()]);
+check('delete removes every row', $a->json() === ['ok' => true] && !in_array(0, $had, true) && $left() === [0, 0, 0, 0, 0, 0, 0, 0] && !isset($b->cookies[S]), [$had, $left()]);
 check('and nobody else', number('SELECT COUNT(*) FROM users') === $users - 1);
 $b->signIn('discord', 'linker-d');
 check('coming back starts anew', number("SELECT user_id FROM identities WHERE subject = 'linker-d'") !== $id);
@@ -905,12 +975,13 @@ $many = static function (callable $request, int $limit) use (&$many): bool {
 check('login', $many(static fn() => $guest->get('login.php?provider=google', ['X-Forwarded-For: 10.0.0.' . random_int(1, 250)]), 60));
 check('callback', $many(static fn() => $guest->get('callback.php'), 60));
 check('sync', $many(static fn() => $b->post('sync.php', '{"levels":{}}'), 120));
+check('levels', $many(static fn() => $b->post('levels.php', '{}'), 300));
 check('delete', $many(static fn() => $b->post('delete.php', '{}'), 10));
 check('unlink', $many(static fn() => $b->post('unlink.php', '{}'), 30));
 check('export', $many(static fn() => $b->get('export.php'), 20));
 check('report', $many(static fn() => $guest->post('report.php', '{"message":"x"}', $own), 10));
 check('replay', $many(static fn() => $guest->post('replay.php', '{}', $own), 200));
-foreach (['save' => 60, 'unsave' => 300, 'watched' => 300] as $path => $limit) {
+foreach (['save' => 60, 'unsave' => 300, 'watched' => 300, 'played' => 600] as $path => $limit) {
     check($path, $many(static fn() => $guest->post("$path.php", '{}', $own), $limit));
 }
 check('saved', $many(static fn() => $guest->get('saved.php?id=x'), 600));

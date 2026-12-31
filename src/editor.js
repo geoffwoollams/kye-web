@@ -1,14 +1,15 @@
-import { home } from './files.js';
+import { home, site } from './files.js';
 import * as ui from './ui.js';
 import { h, button } from './ui.js';
 import { KINDS, isWallCode } from './engine/items.js';
 import { WIDTH, HEIGHT, LONGEST_TIME, MOST_MOVES, WIDEST_SIGHT, countDiamonds, cleanOptions } from './engine/level.js';
 import { drawIcon, drawLevel, drawSmall } from './view/view.js';
-import { openAny, download, map } from './screens.js';
+import { openAny, download, map, showAccount } from './screens.js';
 import { isLetter } from './input.js';
 import * as share from './share.js';
-import { t, tn, list as listed } from './i18n.js';
-import { itemName, optionTexts } from './names.js';
+import { levelCode } from './account.js';
+import { t, tn } from './i18n.js';
+import { itemName } from './names.js';
 
 const PALETTE = ['', ...Object.values(KINDS).filter(k => k.code).map(k => k.name)];
 
@@ -35,6 +36,8 @@ export class Editor {
     this.erased = false; // at the cursor, where the chosen item is shown otherwise
     this.undone = [];
     this.done = [];
+    this.origin = ''; // what the level was when it came into the editor
+    this.first = null; // and as it was then, until a change was reported
   }
 
   open(level) {
@@ -43,8 +46,14 @@ export class Editor {
       this.set(draft || empty());
       if (draft && !mine.some(m => m.text === settings.draft) && settings.draft !== share.toLink(empty())) this.saved = '';
     }
-    if (level) return this.leave(() => { this.set(level); this.show(); });
+    if (level) return this.leave(() => { this.set(level); this.came('built-in level'); this.show(); });
+    this.came(this.untouched() ? 'empty level' : 'own draft');
     return this.show();
+  }
+
+  came(origin) {
+    this.origin = origin;
+    this.first = share.toLink(this.level);
   }
 
   // Whether there is only the empty level, whose texts are in the language in which it was made.
@@ -66,6 +75,7 @@ export class Editor {
   }
 
   back() {
+    this.app.left();
     ui.closeAll();
     ui.open(document.getElementById('menu'), { back: () => {} });
     this.show();
@@ -275,6 +285,9 @@ export class Editor {
   keep() {
     const draft = share.toLink(this.level);
     this.app.store.change(() => { this.app.store.settings.draft = draft; });
+    if (this.first === null || draft === this.first) return;
+    this.first = null; // once is enough
+    this.app.account.report('editor_changed', { reason: this.origin });
   }
 
   shared(how) { this.app.account.report('level_shared', { reason: how }); }
@@ -295,80 +308,128 @@ export class Editor {
     then();
   }
 
-  replace(level) {
+  replace(level, origin) {
     this.set(level);
+    this.came(origin);
     this.resize();
     this.info();
     this.keep();
   }
 
-  fresh() { this.leave(() => this.replace(empty())); }
+  fresh() { this.leave(() => this.replace(empty(), 'empty level')); }
 
   load() {
     const mine = button(t('My levels'), 'blue', () => { ui.close(); this.mine(); });
-    this.leave(() => openAny(this.app, level => this.replace(level), mine));
+    this.leave(() => openAny(this.app, (level, how) => this.replace(level, how), mine));
   }
 
-  // The levels kept in this browser.
+  // The levels in the player's account and those kept in this browser.
   mine() {
-    const { store } = this.app, { mine } = store, list = h('div', { class: 'inner' });
-    let stop = () => {};
-    const draw = () => {
-      const pictures = mine.map(map);
-      list.textContent = '';
-      list.append(...(mine.length ? mine.map((m, n) => h('div', { class: 'level' },
-        h('button', { type: 'button', onclick: () => { const l = share.fromLink(m.text); if (l) { ui.close(); this.replace(l); } } }, pictures[n], h('span', { class: 't' }, h('b', { dir: 'auto' }, m.name))),
+    const { store, account } = this.app, { mine } = store, list = h('div', { class: 'inner' });
+    let stop = () => {}, online = [], state = account.user ? t('Loading…') : '';
+    const row = (name, text, where, remove) => {
+      const picture = map();
+      return [h('div', { class: 'level' },
+        h('button', { type: 'button', onclick: () => { const l = share.fromLink(text); if (l) { ui.close(); this.replace(l, 'own level'); } } }, picture, h('span', { class: 't' }, h('b', { dir: 'auto' }, name), where && h('span', { class: 'when' }, where))),
         button(t('Delete'), 'orange', async () => {
-          if (!await ui.ask(t('Delete the level?'), m.name, [[t('Keep'), 'green', false], [t('Delete'), 'orange', true]])) return;
-          store.change(() => { const n = mine.findIndex(x => x.name === m.name); if (n >= 0) mine.splice(n, 1); });
+          if (!await ui.ask(t('Delete the level?'), name, [[t('Keep'), 'green', false], [t('Delete'), 'orange', true]])) return;
+          await remove();
           draw();
           const b = s.querySelector('button');
-          if (b) b.focus();
-        }))) : [h('p', {}, t('Nothing saved yet.'))]));
+          if (b && ui.current() && ui.current().element === s) b.focus();
+        })), picture, () => share.fromLink(text)];
+    };
+    const draw = () => {
+      const rows = [
+        ...online.map(o => [o, share.fromLink(o.text)]).filter(([, l]) => l).map(([o, l]) => row(l.name, o.text, t('In your account'), async () => {
+          try { online = await account.levels({ delete: o.id }); } catch (e) { ui.note(t('That did not work. Please try again.')); }
+        })),
+        ...mine.map(m => row(m.name, m.text, account.user && t('In this browser'), () => store.change(() => { const n = mine.findIndex(x => x.name === m.name); if (n >= 0) mine.splice(n, 1); }))),
+      ];
+      list.textContent = '';
+      list.append(...(state ? [h('p', { role: 'status' }, state)] : []), ...rows.map(r => r[0]), ...(rows.length || state ? [] : [h('p', {}, t('Nothing saved yet.'))]));
       stop();
-      stop = drawSmall(this.app.sheet, list.parentElement, mine.map((m, n) => [list.children[n], pictures[n], () => share.fromLink(m.text)]));
+      stop = drawSmall(this.app.sheet, list.parentElement, rows);
     };
     const s = ui.screen('mine', t('My levels'), {}, h('div', { class: 'scroll' }, list));
     draw();
     ui.open(s, { back: () => { ui.close(); this.resize(); } });
+    if (account.user) account.levels().then(l => { online = l; state = ''; }, () => { state = t('The levels in your account could not be loaded.'); }).then(() => { if (s.isConnected) draw(); });
   }
 
-  async keepHere() {
+  // The one in the account that has the name of this level.
+  async same() {
+    const name = this.level.name.toLowerCase();
+    return (await this.app.account.levels()).find(o => { const l = share.fromLink(o.text); return l && l.name.toLowerCase() === name; });
+  }
+
+  // Under the name of the level, like those in the browser. tick: the box for sharing it, known: when that shows what was chosen before.
+  async keepOnline(tick, known) {
+    const { account } = this.app, { level } = this, box = ui.current().element;
+    if (!level.name) { ui.note(t('Give the level a name first.')); return; }
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      await known;
+      const text = levelCode(level), had = await this.same();
+      if (!box.isConnected) return; // closed in the meantime
+      if (had && had.text !== text && !await ui.ask(t('Replace the level?'), t('There is already a level called {name}.', { name: level.name }), [[t('Keep it'), 'green', false], [t('Replace it'), 'orange', true]])) return;
+      await account.levels({ save: text, share: tick.checked, ...(had && { id: had.id }) });
+      if (this.level === level) this.saved = JSON.stringify(level);
+      account.report('editor_saved', { reason: 'account' });
+      if (ui.current() && ui.current().element === box) ui.close();
+      ui.note(t('Saved in your account, under Open, My levels.'));
+    } catch (e) {
+      ui.note(e.message === 'full' ? t('Your account has no room for another level. Delete one under Open, My levels.') : t('The level could not be saved in your account. Please try again.'));
+    } finally { this.busy = false; }
+  }
+
+  // The level is kept somewhere else. If the box is ticked it goes to the site as well: into the account, or without one on its own.
+  async passOn(tick, known) {
+    if (!tick.checked) return ui.close();
+    if (this.app.account.user) return this.keepOnline(tick, known);
+    ui.close();
+    try {
+      await this.app.account.shareLevel(this.level);
+      ui.note(t('Saved, and sent for the Community Levels page.'));
+    } catch (e) { ui.note(t('Saved, but it could not be sent for the Community Levels page. Please try again.')); }
+  }
+
+  async keepHere(tick, known) {
     const { store } = this.app, { mine } = store, entry = { name: this.level.name, text: share.toLink(this.level) };
     if (!entry.name) { ui.note(t('Give the level a name first.')); return; }
+    if (!await ui.ask(t('Keep it only in this browser?'), t('It can get lost, for example when the browser\'s data is cleared, and your other devices don\'t have it.'), [[t('Cancel'), 'grey', false], [t('Keep in this browser'), 'orange', true]])) return;
     const same = () => mine.findIndex(m => m.name.toLowerCase() === entry.name.toLowerCase());
     if (same() >= 0 && mine[same()].text !== entry.text && !await ui.ask(t('Replace the level?'), t('There is already a level called {name}.', { name: entry.name }), [[t('Keep it'), 'green', false], [t('Replace it'), 'orange', true]])) return;
     if (!store.change(() => { if (same() >= 0) mine[same()] = entry; else mine.push(entry); })) { ui.note(t('This browser could not keep the level. Save it as a file instead.')); return; }
     this.saved = JSON.stringify(this.level);
-    ui.close();
+    this.app.account.report('editor_saved', { reason: 'browser' });
     ui.note(t('Saved in this browser, under Open, My levels.'));
+    await this.passOn(tick, known);
   }
 
+  // The account comes first, wherever there is one.
   save() {
-    const { level } = this;
-    const file = (type, text) => {
-      download(share.fileName(level.name) + type, text);
-      this.shared(type + ' file');
-      if (type === '.k64' || !level.options) this.saved = JSON.stringify(level);
-      ui.close();
-    };
-    const old = async () => {
-      if (!level.options) return file('.kye', share.toFile([level]));
-      ui.close();
-      const go = await ui.ask(t('Save without the level options?'), [t('A .kye file cannot hold them. Left out will be: {rules}.', { rules: listed(optionTexts(level.options)) }), countDiamonds(level) ? '' : t('Without them the level cannot be completed.')].join(' ').trim(),
-        [[t('Save as {type}', { type: '.k64' }), 'green', 'k64'], [t('Save as {type}', { type: '.kye' }), 'orange', 'kye'], [t('Cancel'), 'grey', '']]);
-      if (go) {
-        download(share.fileName(level.name) + '.' + go, go === 'k64' ? share.toK64(level) + '\n' : share.toFile([level]));
-        this.shared(`.${go} file`);
-      }
-      if (go === 'k64') this.saved = JSON.stringify(level);
+    const { level } = this, { account } = this.app, signIn = !account.user && account.providers.length > 0, online = account.user || signIn;
+    const tick = h('input', { type: 'checkbox', onchange: () => { touched = true; } });
+    let touched = false;
+    // The box says what was chosen for the level before.
+    const known = account.user && level.name ? this.same().then(had => { if (had && !touched) tick.checked = !!had.share; }, () => {}) : null;
+    const file = () => {
+      if (tick.checked && !level.name) { ui.note(t('Give the level a name first.')); return; }
+      download(share.fileName(level.name) + '.k64', share.toK64(level) + '\n');
+      this.shared('.k64 file');
+      this.saved = JSON.stringify(level);
+      this.passOn(tick, known);
     };
     ui.open(h('section', { id: 'save', class: 'screen center', role: 'dialog', 'aria-label': t('Save the level') }, h('div', { class: 'box' },
       h('h3', {}, t('Save the level')),
+      account.reached && !site && h('label', { class: 'tick' }, tick, h('span', {}, t('Allow this level to be shared in an upcoming Community Levels page'))),
       h('div', { class: 'stack' },
-        button(t('Save as {type}', { type: '.k64' }), 'green', () => file('.k64', share.toK64(level) + '\n'), { 'data-first': true }),
-        button(t('Keep in this browser'), 'blue', () => this.keepHere()),
-        button(t('Save as {type} (older format)', { type: '.kye' }), 'yellow', old),
+        online && (account.user ? button(t('Save in your account'), 'green', () => this.keepOnline(tick, known), { 'data-first': true })
+          : button(t('Sign in to save in your account'), 'green', () => { this.keep(); ui.close(); showAccount(this.app); }, { 'data-first': true })),
+        button(t('Save as file'), online ? 'blue' : 'green', file, { 'data-first': !online }),
+        button(t('Keep in this browser'), 'yellow', () => this.keepHere(tick, known)),
         button(t('Cancel'), 'grey', ui.close)))), { over: true });
   }
 

@@ -425,6 +425,12 @@ test('Autoplay gives a life only where that is the way', () => {
   assert(beside.won && beside.w.lives === 3);
 });
 
+test('Autoplay gives a life for the last diamond', () => {
+  // The monster can't get away from beside it. Whoever takes the diamond loses a life, and has won.
+  const last = autoplay(small(walled('K   *T')), 1);
+  assert(last.won && last.w.lives === 2);
+});
+
 test('Autoplay knows what each thing is good for', () => {
   const boards = {
     'push out of the way': ['     5555555', '   bb     *', 'K    5555555'],

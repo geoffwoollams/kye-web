@@ -94,10 +94,31 @@ function routes(sim, hard, random, most) {
 
 // Everything that can be reached and taken, pushed or gone through, each with its likeliness. The likeliness comes from
 // what is seen before trying: how far it is, whether it goes on with the same thing, whether it clears the way to a
-// diamond.
+// diamond, how far from such a way it is. Some searches keep closer to the ways than others.
 const TRAITS = 24;
-const WEIGHTS = [-1.85, 2.04, 0.16, 0.59, -0.53, 1.36, 0.28, 1.18, 0.06, -0.18, 0.55, -0.94, -1, -0.84, -0.12, 0.18, -0.37, 0.36, 0.49, -0.11, -0.93, -1.81, 0.27, 0];
+const WEIGHTS = [-1.84, 2.06, 0.43, 0.53, -0.81, 1.29, 0.17, 1.22, 0.41, -0.07, 0.6, -0.81, -0.67, -0.72, -0.87, -0.08, -0.37, 0.04, 0.6, -0.3, -0.46, -3.46, 0.26, -0.71];
 const onWay = new Uint8Array(CELLS), wanted = new Uint8Array(CELLS);
+const aside = new Uint8Array(CELLS), edge = new Int16Array(CELLS);
+
+// aside: how far each cell is from the ways to the diamonds, straight through everything. What is done far from them
+// seldom helps. Needs routes() before.
+function strays() {
+  let head = 0, tail = 0;
+  for (let c = HEIGHT; c < CELLS - HEIGHT; c++) {
+    aside[c] = onWay[c] ? 0 : 255;
+    if (onWay[c]) edge[tail++] = c;
+  }
+  if (!tail) { aside.fill(0); return; }
+  while (head < tail) {
+    const c = edge[head++];
+    for (let d = 0; d < 4; d++) {
+      const n = c + SIDES[d];
+      if (EDGE[n] || aside[n] !== 255) continue;
+      aside[n] = aside[c] + 1;
+      edge[tail++] = n;
+    }
+  }
+}
 const FETCH = 1;             // how unlikely it is to fetch a sticker, and to go for the next goal
 const GUIDED = 0.3;
 
@@ -133,6 +154,7 @@ function actions(sim, room, last, lastWay) {
         f[22] = 1;
         if (onWay[from]) f[5] = 1;
         if (danger[c] || danger[k]) f[21] = 1;
+        f[23] = Math.min(aside[from], 10) / 10;
         out.push({ c, d, k: from, f, cost: 0, drag: true, more: grid[k + SIDES[d]] === null && !EDGE[k + SIDES[d]] });
         continue;
       }
@@ -153,6 +175,7 @@ function actions(sim, room, last, lastWay) {
         if (kind.forward) { if (item.dx === X[d] && item.dy === Y[d]) f[19] = 1; else if (item.dx === -X[d] && item.dy === -Y[d]) f[20] = 1; }
       }
       if (danger[c] || danger[k]) f[21] = 1;
+      f[23] = Math.min(aside[k], 10) / 10;
       const after = t + SIDES[d];
       out.push({ c, d, k, f, cost: 0, drag: false, more: kind.contact ? grid[t] !== null && grid[t].kind.contact && !EDGE[t] : kind.pushable && grid[t] === null && !EDGE[after] && (grid[after] === null || grid[after].kind.blackhole) });
     }
@@ -311,7 +334,7 @@ export class Search {
     this.memory = memory;
     const random = this.random = seeded(seed);
     this.far = far;
-    this.taste = { diamond: random.float(6, 30), far: random.float(0.05, 0.4), lost: random.float(40, 160), fear: random.int(3, 14), push: random.float(1, 3), noise: random.float(0.5, 8), again: random.float(2, 14), long: random.float(0, 0.12), like: 2 * 20 ** random.float(0, 1), vain: 15 * random.int(0, 2) };
+    this.taste = { diamond: random.float(6, 30), far: random.float(0.05, 0.4), lost: random.float(40, 160), fear: random.int(3, 14), push: random.float(1, 3), noise: random.float(0.5, 8), again: random.float(2, 14), long: random.float(0, 0.12), like: 2 * 20 ** random.float(0, 1), vain: 15 * random.int(0, 2), focus: [0, 0, 0.1, 0.3][random.int(0, 4)] };
     this.tried = 0;
     this.from(sim);
   }
@@ -450,7 +473,9 @@ export class Search {
   leap(node, sim) {
     const { taste } = this;
     flood(sim, taste.fear, taste.push);
-    const ways = routes(sim, this.memory.hard, this.random, 3), todo = actions(sim, room, node.last, node.lastWay), quiet = sim.quiet(room);
+    const ways = routes(sim, this.memory.hard, this.random, 3);
+    strays();
+    const todo = actions(sim, room, node.last, node.lastWay), quiet = sim.quiet(room);
     if (!quiet) room.explore(sim, danger);
     let sum = 0;
     for (const a of todo) {
@@ -461,7 +486,7 @@ export class Search {
     }
     const all = Math.log(sum);
     for (const a of todo) if (quiet || room.at[a.c] === room.stamp) {
-      const step = { way: room.path(a.c), d: a.d, c: a.c, k: a.k, drag: a.drag, run: false, cost: Math.min(all - a.cost, 7) };
+      const step = { way: room.path(a.c), d: a.d, c: a.c, k: a.k, drag: a.drag, run: false, cost: Math.min(all - a.cost, 7) + Math.min(taste.focus * aside[a.k], 4) };
       this.later(node, sim, quiet, step);
       if (a.more) this.later(node, sim, quiet, { ...step, run: true, cost: step.cost + 0.7 });
     }

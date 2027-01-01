@@ -201,10 +201,12 @@ export class Sim extends World {
     if (item.kind.contact || item.kind.lock) item.alive = true;
   }
 
-  // spare: how many lives may be given for coming back somewhere else. The next death after that ends it.
+  // spare: how many lives may be given for coming back somewhere else. The next death after that ends it. A life for the
+  // last diamond is always well spent: the level is won.
   kill() {
-    if (this.spare > 0 && this.lives > 1) {
-      this.spare--;
+    const last = this.hasDiamonds && this.diamonds === 0;
+    if ((this.spare > 0 || last) && this.lives > 1) {
+      if (!last) this.spare--;
       this.lives--;
       this.resetKye();
     } else this.end();

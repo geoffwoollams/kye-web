@@ -70,6 +70,10 @@ if (!only) {
     const cases = [['', ['nl', 'fr-CA', 'de'], 'fr'], ['', ['en-GB', 'de'], 'en'], ['', ['ja', 'de'], 'de'], ['', ['zh-HK'], 'zh-TW'], ['', ['zh-CN'], 'en'], ['', [], 'en'], ['', undefined, 'en'],
       ['de', ['fr'], 'de'], ['en', ['fr'], 'en'], ['ja', ['fr'], 'fr'], ['nonsense', ['de'], 'de'], ['constructor', ['constructor'], 'en']];
     for (const [chosen, wanted, code] of cases) assert.equal(i18n.pick(chosen, wanted, files), code, `${chosen} ${wanted}`);
+    // Those that would have been liked more than what the game has.
+    const missed = [[['nl-NL', 'nl', 'fr-CA', 'sv'], ['nl']], [['en-GB', 'nl'], []], [['fil-PH', 'NL-be', 'zh-CN', 'x', 'sv', 'da', 'de'], ['fil', 'nl', 'zh']], [['ja', 'de'], ['ja']],
+      [['constructor', '<b>', 'nl, sv', 'sv'], ['sv']], [[], []], [undefined, []], [['zh-HK', 'nl'], []]];
+    for (const [wanted, list] of missed) assert.deepEqual(i18n.missing(wanted, files), list, `${wanted}`);
   });
 
   test('plural forms', () => {

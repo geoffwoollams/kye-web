@@ -2060,6 +2060,15 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['the server i
   assert.equal(asked, 3, 'not again once it is known');
 }]);
 
+for (const engine of ['chromium', 'firefox', 'webkit']) for (const [locale, missed] of [['nl-NL', 'nl'], ['de-AT', undefined]]) jobs.push([`the languages that are missed, ${locale}`, engine, { serviceWorkers: 'block', locale }, async ({ open, context }) => {
+  const events = [];
+  await context.route('**/api/session.php', r => r.fulfill({ json: { user: null, providers: [], csrf: null, events: '/log.php' } }));
+  await context.route('**/log.php', r => { events.push(r.request().postDataJSON()); return r.fulfill({ body: 'ok' }); });
+  const page = await open();
+  for (let t = 0; t < 60 && !events.length; t++) await page.waitForTimeout(50);
+  assert.deepEqual(events.map(e => [e.event, e.reason, e.languages]), [['launch', locale === 'nl-NL' ? 'en' : 'de', missed]]);
+}]);
+
 for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['what else is told', engine, { serviceWorkers: 'block', locale: 'en' }, async ({ open, context, site }) => {
   const events = [], whose = [];
   let user = null;

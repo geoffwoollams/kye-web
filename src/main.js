@@ -60,7 +60,9 @@ async function begin() {
   });
   try { await ready; } catch (e) { return trouble(); }
   const next = goesOn();
-  if (next === null) app.account.report('launch', { platform: 'Web', ...machine(), reason: i18n.current() });
+  // With the languages that the browser asks for and the game doesn't have, so that it is known which ones are missed.
+  const missed = i18n.missing(navigator.languages, app.languages).join(', ');
+  if (next === null) app.account.report('launch', { platform: 'Web', ...machine(), reason: i18n.current(), ...(missed && { languages: missed }) });
   if (next && app.store.unlocked(next)) playKey(next);
   openLink();
   if (!site) app.update = new Update(renew);

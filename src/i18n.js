@@ -56,6 +56,18 @@ export function pick(chosen, wanted, files) {
   return (wanted || []).map(w => match(String(w))).find(code => code && there(code)) || 'en';
 }
 
+// The browser's languages that come before the first one the game has, so those the player would rather read: "nl", "fil".
+// Without country or script, and three at most.
+export function missing(wanted, files) {
+  const there = code => code === 'en' || !!files[code], list = [];
+  for (const w of wanted || []) {
+    const code = match(String(w)), base = String(w).toLowerCase().split('-')[0];
+    if (code && there(code)) break;
+    if (/^[a-z]{2,3}$/.test(base) && !list.includes(base)) list.push(base);
+  }
+  return list.slice(0, 3);
+}
+
 let language = LANGUAGES[0], texts = {};
 
 export const current = () => language.code;

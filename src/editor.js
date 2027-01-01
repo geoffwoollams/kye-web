@@ -30,6 +30,7 @@ export class Editor {
     this.app = app;
     this.level = null;
     this.saved = '';
+    this.origin = null; // the saved level that was opened: { id } in the account, { name } in this browser
     this.item = 'kye';
     this.fit = null;
     this.cursor = null;
@@ -309,6 +310,7 @@ export class Editor {
   }
 
   replace(level, origin) {
+    this.origin = null;
     this.set(level);
     this.came(origin);
     this.resize();
@@ -327,10 +329,10 @@ export class Editor {
   mine() {
     const { store, account } = this.app, { mine } = store, list = h('div', { class: 'inner' });
     let stop = () => {}, online = [], state = account.user ? t('Loading…') : '';
-    const row = (name, text, where, remove) => {
+    const row = (name, text, where, remove, origin) => {
       const picture = map();
       return [h('div', { class: 'level' },
-        h('button', { type: 'button', onclick: () => { const l = share.fromLink(text); if (l) { ui.close(); this.replace(l, 'own level'); } } }, picture, h('span', { class: 't' }, h('b', { dir: 'auto' }, name), where && h('span', { class: 'when' }, where))),
+        h('button', { type: 'button', onclick: () => { const l = share.fromLink(text); if (l) { ui.close(); this.replace(l, 'own level'); this.origin = origin; } } }, picture, h('span', { class: 't' }, h('b', { dir: 'auto' }, name), where && h('span', { class: 'when' }, where))),
         button(t('Delete'), 'orange', async () => {
           if (!await ui.ask(t('Delete the level?'), name, [[t('Keep'), 'green', false], [t('Delete'), 'orange', true]])) return;
           await remove();
@@ -343,8 +345,8 @@ export class Editor {
       const rows = [
         ...online.map(o => [o, share.fromLink(o.text)]).filter(([, l]) => l).map(([o, l]) => row(l.name, o.text, t('In your account'), async () => {
           try { online = await account.levels({ delete: o.id }); } catch (e) { ui.note(t('That did not work. Please try again.')); }
-        })),
-        ...mine.map(m => row(m.name, m.text, account.user && t('In this browser'), () => store.change(() => { const n = mine.findIndex(x => x.name === m.name); if (n >= 0) mine.splice(n, 1); }))),
+        }, { id: o.id })),
+        ...mine.map(m => row(m.name, m.text, account.user && t('In this browser'), () => store.change(() => { const n = mine.findIndex(x => x.name === m.name); if (n >= 0) mine.splice(n, 1); }), { name: m.name })),
       ];
       list.textContent = '';
       list.append(...(state ? [h('p', { role: 'status' }, state)] : []), ...rows.map(r => r[0]), ...(rows.length || state ? [] : [h('p', {}, t('Nothing saved yet.'))]));
@@ -355,6 +357,24 @@ export class Editor {
     draw();
     ui.open(s, { back: () => { ui.close(); this.resize(); } });
     if (account.user) account.levels().then(l => { online = l; state = ''; }, () => { state = t('The levels in your account could not be loaded.'); }).then(() => { if (s.isConnected) draw(); });
+  }
+
+  // A level with other content is saved already, under this name or as the one that was opened. True: it gives way,
+  // 'new': both stay, and this one gets a name that taken() doesn't know yet.
+  async over(name, taken) {
+    const how = await ui.ask(t('Replace the level?'), t('There is already a level called {name}.', { name }), [[t('Keep it'), 'green', false], [t('Save as new'), 'blue', 'new'], [t('Replace it'), 'orange', true]]);
+    if (how !== 'new') return how;
+    if (taken(this.level.name)) {
+      // "MAZE" becomes "MAZE 2", and "MAZE 2" becomes "MAZE 3". A name that has no room for the number gets shorter.
+      let base = this.level.name.replace(/ \d+$/, ''), next;
+      const named = n => share.clean({ ...this.level, name: `${base} ${n}` }).name;
+      while (base && !named(2).endsWith(' 2')) base = base.slice(0, -1).trim();
+      for (let n = 2; taken(next = named(n)); n++);
+      this.level.name = next;
+      this.info();
+      this.keep();
+    }
+    return how;
   }
 
   // The one in the account that has the name of this level.
@@ -371,11 +391,22 @@ export class Editor {
     this.busy = true;
     try {
       await known;
-      const text = levelCode(level), had = await this.same();
+      const list = (await account.levels()).map(o => ({ ...o, level: share.fromLink(o.text) })).filter(o => o.level);
+      const named = name => list.find(o => o.level.name.toLowerCase() === name.toLowerCase());
+      // The one of this name, else the one that was opened and has got another name since.
+      let had = named(level.name) || (this.origin && list.find(o => o.id === this.origin.id));
       if (!box.isConnected) return; // closed in the meantime
-      if (had && had.text !== text && !await ui.ask(t('Replace the level?'), t('There is already a level called {name}.', { name: level.name }), [[t('Keep it'), 'green', false], [t('Replace it'), 'orange', true]])) return;
-      await account.levels({ save: text, share: tick.checked, ...(had && { id: had.id }) });
-      if (this.level === level) this.saved = JSON.stringify(level);
+      if (had && had.text !== levelCode(level)) {
+        const how = await this.over(had.level.name, named);
+        if (!how || this.level !== level) return;
+        if (how === 'new') had = null;
+      }
+      const now = await account.levels({ save: levelCode(level), share: tick.checked, ...(had && { id: had.id }) });
+      if (this.level === level) {
+        this.saved = JSON.stringify(level);
+        const one = now.find(o => o.text === levelCode(level));
+        this.origin = one ? { id: one.id } : null;
+      }
       account.report('editor_saved', { reason: 'account' });
       if (ui.current() && ui.current().element === box) ui.close();
       ui.note(t('Saved in your account, under Open, My levels.'));
@@ -399,10 +430,18 @@ export class Editor {
     const { store } = this.app, { mine } = store, entry = { name: this.level.name, text: share.toLink(this.level) };
     if (!entry.name) { ui.note(t('Give the level a name first.')); return; }
     if (!await ui.ask(t('Keep it only in this browser?'), t('It can get lost, for example when the browser\'s data is cleared, and your other devices don\'t have it.'), [[t('Cancel'), 'grey', false], [t('Keep in this browser'), 'orange', true]])) return;
-    const same = () => mine.findIndex(m => m.name.toLowerCase() === entry.name.toLowerCase());
-    if (same() >= 0 && mine[same()].text !== entry.text && !await ui.ask(t('Replace the level?'), t('There is already a level called {name}.', { name: entry.name }), [[t('Keep it'), 'green', false], [t('Replace it'), 'orange', true]])) return;
-    if (!store.change(() => { if (same() >= 0) mine[same()] = entry; else mine.push(entry); })) { ui.note(t('This browser could not keep the level. Save it as a file instead.')); return; }
+    const named = name => mine.findIndex(m => m.name.toLowerCase() === name.toLowerCase());
+    // The one of this name, else the one that was opened and has got another name since.
+    let had = () => (named(entry.name) >= 0 ? named(entry.name) : this.origin && this.origin.name ? named(this.origin.name) : -1);
+    if (had() >= 0 && mine[had()].text !== entry.text) {
+      const how = await this.over(mine[had()].name, name => named(name) >= 0);
+      if (!how) return;
+      Object.assign(entry, { name: this.level.name, text: share.toLink(this.level) });
+      if (how === 'new') had = () => -1;
+    }
+    if (!store.change(() => { if (had() >= 0) mine[had()] = entry; else mine.push(entry); })) { ui.note(t('This browser could not keep the level. Save it as a file instead.')); return; }
     this.saved = JSON.stringify(this.level);
+    this.origin = { name: entry.name };
     this.app.account.report('editor_saved', { reason: 'browser' });
     ui.note(t('Saved in this browser, under Open, My levels.'));
     await this.passOn(tick, known);

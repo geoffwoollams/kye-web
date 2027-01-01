@@ -7,7 +7,7 @@ import path from 'node:path';
 import * as playwright from 'playwright';
 import { serve } from './serve.mjs';
 import { single } from './single.mjs';
-import { toLink, toFile } from '../../src/share.js';
+import { toLink, fromLink, toFile } from '../../src/share.js';
 
 const root = path.join(import.meta.dirname, '../..');
 const version = fs.readFileSync(path.join(root, 'src/version.txt'), 'utf8').trim();
@@ -2058,6 +2058,78 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['the server i
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await page.waitForTimeout(4000);
   assert.equal(asked, 3, 'not again once it is known');
+}]);
+
+for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['a saved level is replaced or kept beside', engine, { serviceWorkers: 'block', locale: 'en' }, async ({ open, context }) => {
+  // An account that keeps levels as the site does: with an id the one of that number is replaced.
+  const kept = [];
+  let last = 0;
+  await context.route('**/api/session.php', r => r.fulfill({ json: { user: { id: 'u1', name: 'Ada', providers: ['google'] }, providers: ['google'], csrf: 'c', events: '' } }));
+  await context.route('**/api/sync.php', r => r.fulfill({ json: { ok: true, levels: {}, last: null } }));
+  await context.route('**/api/levels.php', r => {
+    const q = r.request().postDataJSON() || {};
+    if (q.delete) kept.splice(kept.findIndex(k => k.id === q.delete), 1);
+    if (q.save) { const had = kept.find(k => k.id === q.id); if (had) had.text = q.save; else kept.push({ id: ++last, text: q.save, share: false }); }
+    return r.fulfill({ json: { levels: kept } });
+  });
+  const page = await open();
+  await page.waitForFunction(() => kye.account.reached && kye.account.user);
+  await page.click('[data-go=editor]');
+  await until(page, 'editor');
+  const names = where => (where === 'account' ? kept.map(k => fromLink(k.text).name) : page.evaluate(() => kye.store.mine.map(m => m.name)));
+  const change = (name, rows) => page.evaluate(([name, rows]) => { const e = kye.editor; if (name !== null) e.level.name = name; if (rows) e.level.rows = rows; e.info(); }, [name, rows]);
+  const from = async (name, where) => {
+    await page.click('#editor >> text="Open"');
+    await page.click('text=My levels');
+    await page.locator('#mine .level button', { hasText: name }).filter({ hasText: where === 'account' ? 'In your account' : 'In this browser' }).first().click();
+    await until(page, 'editor');
+  };
+  for (const where of ['account', 'browser']) {
+    const save = async answer => {
+      await page.click('#editor >> text="Save"');
+      await page.click(where === 'account' ? '#save >> text="Save in your account"' : '#save >> text="Keep in this browser"');
+      if (where === 'browser') await page.click('.box .orange:text-is("Keep in this browser")');
+      if (answer) {
+        await page.waitForSelector('text="Replace the level?"');
+        assert.deepEqual(await page.locator('.screen:not([hidden]) >> nth=-1').locator('.buttons button').allTextContents(), ['Keep it', 'Save as new', 'Replace it']);
+        await page.click(`.buttons >> text="${answer}"`);
+      }
+      if (answer !== 'Keep it') await page.waitForFunction(() => /Saved in/.test(document.getElementById('note').textContent) && !document.querySelector('.screen.center:not([hidden])'));
+      else await page.keyboard.press('Escape');
+      await page.evaluate(() => { document.getElementById('note').textContent = ''; });
+    };
+    await page.evaluate(() => kye.editor.replace({ name: 'MAZE', hint: '', message: '', rows: kye.editor.level.rows.slice() }, 'empty level'));
+    await change(null, board('K*'));
+    await save();
+    assert.deepEqual(await names(where), ['MAZE'], `${where}: the first one`);
+    await save();
+    assert.deepEqual(await names(where), ['MAZE'], `${where}: the same again asks nothing`);
+    // Changed: it asks, and each answer does its own.
+    await change(null, board('K**'));
+    await save('Keep it');
+    await save('Save as new');
+    assert.deepEqual(await names(where), ['MAZE', 'MAZE 2'], `${where}: both stay`);
+    assert.equal(await page.evaluate(() => kye.editor.level.name), 'MAZE 2');
+    await change(null, board('K***'));
+    await save('Replace it');
+    await change('MAZE', null);
+    await save('Save as new');
+    assert.deepEqual(await names(where), ['MAZE', 'MAZE 2', 'MAZE 3'], `${where}: the next number that is free`);
+    // One that was opened and got another name is still the one that was opened.
+    await from('MAZE 2', where);
+    await change('OTHER', board('K*b'));
+    await save('Replace it');
+    assert.deepEqual(await names(where), ['MAZE', 'OTHER', 'MAZE 3'], `${where}: it took the place of the one that was opened`);
+    await from('OTHER', where);
+    await change('MORE', board('K*bb'));
+    await save('Save as new');
+    assert.deepEqual(await names(where), ['MAZE', 'OTHER', 'MAZE 3', 'MORE'], `${where}: or stands beside it under its own name`);
+    // A new one with a name of its own asks nothing.
+    await page.evaluate(() => kye.editor.replace({ name: 'LAST', hint: '', message: '', rows: kye.editor.level.rows.slice() }, 'empty level'));
+    await save();
+    assert.equal((await names(where)).length, 5);
+    if (where === 'account') assert.equal(new Set(kept.map(k => k.id)).size, 5);
+  }
 }]);
 
 for (const engine of ['chromium', 'firefox', 'webkit']) for (const [locale, missed] of [['nl-NL', 'nl'], ['de-AT', undefined]]) jobs.push([`the languages that are missed, ${locale}`, engine, { serviceWorkers: 'block', locale }, async ({ open, context }) => {

@@ -93,7 +93,7 @@ CREATE TABLE bug_reports (
     KEY open_ones (done, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- The fastest replays of each board of a level, one for each player.
+-- The fastest replays of each board of a level, one for each player, and one more while a faster one is not checked yet.
 CREATE TABLE replays (
     id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     level_key  VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
@@ -102,10 +102,11 @@ CREATE TABLE replays (
     best_ms    INT UNSIGNED NOT NULL,
     created_at INT UNSIGNED NOT NULL,
     hidden     TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '1: taken out, and no other of this player is kept for the board',
+    verified   TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '1: the game was played again from it and ended as it says (tools/replays.mjs)',
     replay     MEDIUMTEXT CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     PRIMARY KEY (id),
-    UNIQUE KEY one_each (level_key, player, board),
-    KEY fastest (level_key, board, hidden, best_ms)
+    UNIQUE KEY one_each (level_key, player, board, verified),
+    KEY fastest (level_key, board, hidden, verified, best_ms)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- The replays that players save, for short links to them.

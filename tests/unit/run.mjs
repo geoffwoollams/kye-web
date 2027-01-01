@@ -1,6 +1,8 @@
 // Checks of the parts that need no browser: the clock, the progress text and the ways to pass on a level.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { Clock, STEP } from '../../src/clock.js';
 import { pack, unpack } from '../../src/progress.js';
@@ -483,6 +485,19 @@ test('Autoplay follows the goals of a level, and does without where they do not 
   assert.equal(stop.look(slides, 0), 1);
   const rooms = new World(small(rows('K   5   *', '555555555')), replays.seeded(1)), life = to => new Guide([{ kind: 'life', from: [at(2, 18)], to }]).look(rooms, 0);
   assert.deepEqual([life(at(4, 18)), life(at(7, 18))], [1, 0]);
+});
+
+test('the check of collected replays tells the real ones from the others', () => {
+  const won = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'replays.json'), 'utf8')).find(r => r.state === 'complete').code, bytes = Buffer.from(won, 'base64url');
+  const r = replays.fromCode(won), shorter = replays.toCode({ ...r, steps: r.steps - 1 }), god = replays.toCode({ ...r, input: [r.input[0] | 64, ...r.input.slice(1)] });
+  const lost = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'replays.json'), 'utf8')).find(r => r.state !== 'complete').code;
+  const claimed = Buffer.from(lost, 'base64url'); claimed[1] = 1;
+  const input = [won, shorter, god, claimed.toString('base64url'), bytes.subarray(0, 40).toString('base64url'), 'x'].map((code, n) => `${n + 1}\t${code}\n`).join('') + 'nonsense\n';
+  const out = execFileSync(process.execPath, [path.join(import.meta.dirname, '../../tools/replays.mjs')], { input, encoding: 'utf8' }).split('\n');
+  assert.equal(out[0], '-- 1 real, 5 not');
+  assert.deepEqual(out.filter(l => l.includes('verified = 1 WHERE')).map(l => l.match(/id = (\d+)/)[1]), ['1']);
+  assert.deepEqual(out.filter(l => l.includes('hidden = 1')).map(l => l.match(/id = (\d+)/)[1]), ['2', '3', '4', '5', '6']);
+  assert(out.includes(`UPDATE replays SET verified = 1 WHERE id = 1 AND verified = 0 AND SHA2(replay, 256) = '${createHash('sha256').update(won).digest('hex')}';`));
 });
 
 test('hostile replays become harmless', () => {

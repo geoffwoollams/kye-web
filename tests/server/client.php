@@ -855,6 +855,43 @@ for ($i = 1; $i <= 12; $i++) {
 check('the ten fastest stay for each board', $of('first before') === [2000, 3000, ...range(11000, 18000, 1000)] && $of('first') === $now, $of('first before'));
 sql('DELETE FROM replays WHERE board = ?', [$board['first before']]);
 
+// Made-up ones: only what tools/replays.mjs has played counts as checked, which is done by hand here.
+$diamonds = static function (string $key) use ($links): int {
+    $packed = explode("\n", base64_decode(strtr($links[$key], '-_', '+/')), 4)[3];
+    for ($i = 0, $n = 0; $i < strlen($packed); $i++) {
+        $n += ord($packed[$i]) < 128 ? (int) ($packed[$i] === '*') : (ord($packed[$i]) - 128) * (int) ($packed[++$i] === '*');
+    }
+    return $n;
+};
+$many = array_find(array_keys($board), static fn($key) => $key !== '' && $key !== 'first before' && $diamonds((string) $key) > 5);
+$least = $diamonds($many);
+$kept = static fn(string $where) => array_column(sql("SELECT best_ms FROM replays WHERE level_key = ? AND $where ORDER BY best_ms", [$many]), 0);
+check('a level with ' . $least . ' diamonds is not won in fewer steps', is_error($a = $send(200, $replay($many, $least - 1)), 400, 'bad-request') && $send(200, $replay($many, $least))->status === 200 && $kept('1') === [max(1, (int) round($least * 1000 / 60))], $a);
+sql('DELETE FROM replays WHERE level_key = ?', [$many]);
+for ($i = 1; $i <= 10; $i++) {
+    $send(200 + $i, $replay($many, 6000 + 60 * $i));
+}
+sql('UPDATE replays SET verified = 1 WHERE level_key = ?', [$many]);
+$real = $kept('verified = 1');
+$whole = sql('SELECT id, player, best_ms, replay FROM replays WHERE level_key = ? ORDER BY id', [$many]);
+for ($i = 1; $i <= 14; $i++) {
+    $send(300 + $i, $replay($many, $least + 60 * $i));
+}
+check('made-up replays remove none that was checked', $real === range(101000, 110000, 1000) && $kept('verified = 1') === $real
+    && sql('SELECT id, player, best_ms, replay FROM replays WHERE level_key = ? AND verified = 1 ORDER BY id', [$many]) === $whole, $kept('verified = 1'));
+check('only ten that were not checked are kept', count($kept('verified = 0')) === 10 && max($kept('verified = 0')) < 12000, $kept('verified = 0'));
+$send(201, $replay($many, 3000));
+$send(220, $replay($many, 3060));
+check('nor does a real one that comes after them', $kept('verified = 1') === $real && count($kept('verified = 0')) === 10 && !in_array(50000, $kept('1'), true));
+sql('UPDATE replays SET hidden = 1 WHERE level_key = ? AND verified = 0', [$many]); // as the check does with them
+$send(201, $replay($many, 3000));
+$send(220, $replay($many, 3060));
+$send(301, $replay($many, $least));
+check('a faster one stays beside the own one that was checked', $kept('verified = 1') === $real && $kept('verified = 0 AND hidden = 0') === [50000, 51000] && count($kept('hidden = 1')) === 10, $kept('verified = 0 AND hidden = 0'));
+$send(202, $replay($many, 12000));
+check('a slower one than the own one that was checked is not kept', $kept('verified = 0 AND hidden = 0') === [50000, 51000]);
+sql('DELETE FROM replays WHERE level_key = ?', [$many]);
+
 $own_post = static fn(int $who, string $path, array $data) => $guest->post($path, ['pid' => md5((string) $who)] + $data, $own);
 $saved = static fn(string $id) => $guest->get("saved.php?id=$id");
 $mine = $replay('first', 777);

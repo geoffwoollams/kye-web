@@ -76,6 +76,7 @@ $wrong = array_filter($links, static fn(array $l): bool => level_board((string) 
 $check('the board of every level is the same here as in the game', count($links) > 512 && count(array_unique(array_column($links, 2))) > 500 && $wrong === []);
 $check('the same levels in both lists', array_map(strval(...), array_keys($boards)) === require "$api/lib/levels.php");
 $check('the level before is known', $boards['first'][1] === $links[1][2]);
+$check('the diamonds of a level are counted', substr_count(level_cells((string) b64url_decode($links[0][1]))[0], '*') === 1 && level_cells('x') === null && level_cells('') === null);
 foreach (['x', "\x01", "\x03\n\n\n", "\x01a\nb\nc\n", "\x01\n\n\n" . str_repeat(' ', 599), "\x01\n\n\n" . str_repeat(' ', 599) . "\xff", "\x02\n\n\n" . str_repeat(' ', 600), "\x01\n\n\n\xff5\xff5\xff5\xff5\xff5"] as $i => $level) {
     $check("no board in broken level $i", level_board($level) === '');
 }

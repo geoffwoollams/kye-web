@@ -69,7 +69,7 @@ END
 	printf 'http://example.com:8081 {\n\troot * /srv\n\tphp_fastcgi php:9000\n}\n'
 } > "$work/Caddyfile"
 sed -e "s/CHANGE-THIS-PASSWORD/$password/" -e "s/'localhost'/'%'/" "$top/sql/user.sql" > "$work/sql/user.sql"
-cp "$top/sql/schema.sql" "$top/sql/cleanup.sql" "$work/sql/"
+cp "$top/sql/schema.sql" "$top/sql/cleanup.sql" "$top/sql/replays-verified.sql" "$work/sql/"
 chmod -R a+rX "$work"
 chmod 777 "$work/log"
 
@@ -100,6 +100,16 @@ admin kye -e 'source /sql/schema.sql'
 report $? 'schema.sql on an empty database'
 [ "$(admin -N -e "SHOW GRANTS FOR kye@'%'" | grep -c 'GRANT SELECT, INSERT, UPDATE, DELETE ON `kye`')" = 1 ]
 report $? 'the user may only read and write rows'
+
+# A database from before replays were checked becomes the same as a new one, and keeps its rows.
+admin -e "CREATE DATABASE earlier; CREATE TABLE earlier.replays LIKE kye.replays; ALTER TABLE earlier.replays DROP COLUMN verified, DROP KEY one_each,
+	ADD UNIQUE KEY one_each (level_key, player, board), DROP KEY fastest, ADD KEY fastest (level_key, board, hidden, best_ms);
+	INSERT INTO earlier.replays (level_key, board, player, best_ms, created_at, hidden, replay) VALUES ('first', 'b', REPEAT('p', 16), 5, 6, 0, 'r'), ('first', 'b', REPEAT('q', 16), 7, 8, 1, 's')"
+table() { admin -N -e "SHOW CREATE TABLE $1.replays" | sed 's/ AUTO_INCREMENT=[0-9]*//'; }
+admin earlier -e 'source /sql/replays-verified.sql' && [ "$(table earlier)" = "$(table kye)" ] \
+	&& [ "$(admin -N earlier -e 'SELECT GROUP_CONCAT(CONCAT_WS(" ", best_ms, hidden, verified, replay) ORDER BY id) FROM replays')" = '5 0 0 r,7 1 0 s' ]
+report $? 'replays-verified.sql on a database from before'
+admin -e 'DROP DATABASE earlier'
 
 if [ -n "$browser" ]; then
 	docker run --rm --init --name "$id-client" --network "$id" --shm-size=1g -v "$top/tests/browser:/t:ro" -v "$browser/node_modules:/node_modules:ro" \

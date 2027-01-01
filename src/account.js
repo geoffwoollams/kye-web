@@ -30,20 +30,43 @@ export class Account {
     this.reached = false;
     this.busy = null;
     this.timer = 0;
+    this.tries = 0; // how often the server gave no answer
     this.changed = () => {};
   }
 
   // The server calls somebody without a name Player.
   get called() { return this.user.name === 'Player' ? t('Player') : this.user.name; }
 
-  async load() {
+  // One at a time.
+  load() {
+    if (!this.asking) this.asking = this.ask().finally(() => { this.asking = null; });
+    return this.asking;
+  }
+
+  // Without an answer the server is asked again: soon, then less often, and when the player comes back to the page.
+  // Until then nobody can tell whether the player is signed in.
+  again() {
+    clearTimeout(this.next);
+    this.next = setTimeout(() => this.load(), [3, 10, 30][this.tries++] * 1000 || 60e3);
+    if (this.listens) return;
+    this.listens = true;
+    document.addEventListener('visibilitychange', () => { if (!this.reached && !document.hidden) this.load(); });
+  }
+
+  async ask() {
     if (site) {
       // No server part, only a place for the events.
       Object.assign(this, { events: driven() ? '' : events, reached: true });
       return this.flush();
     }
     try {
-      const r = await fetch(API + 'session.php', { credentials: 'same-origin', cache: 'no-store' });
+      const r = await fetch(API + 'session.php', { credentials: 'same-origin', cache: 'no-store' }).catch(() => null);
+      if (!r || r.status >= 500) {
+        this.again();
+        throw new Error('no answer');
+      }
+      clearTimeout(this.next);
+      this.tries = 0;
       if (!r.ok || !/json/.test(r.headers.get('content-type'))) {
         this.store.bake(true); // no server part that would send it back
         throw new Error('no server');

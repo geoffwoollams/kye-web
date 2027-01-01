@@ -2038,6 +2038,28 @@ for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['a browser th
   } finally { await own.close(); }
 }]);
 
+for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['the server is asked again', engine, { serviceWorkers: 'block', locale: 'en' }, async ({ open, context }) => {
+  let asked = 0, answers = false;
+  await context.route('**/api/session.php', r => (asked++, answers ? r.fulfill({ json: { user: { id: 'u1', name: 'Ada', providers: ['google'] }, providers: ['google'], csrf: 'c', events: '' } }) : asked === 2 ? r.fulfill({ status: 503, body: 'busy' }) : r.abort()));
+  await context.route('**/api/sync.php', r => r.fulfill({ json: { ok: true, levels: {}, last: null } }));
+  const page = await open();
+  await page.waitForFunction(() => window.kye && kye.account && kye.account.tries === 1);
+  assert.deepEqual([await page.locator('#account-button').isVisible(), await page.locator('#sign-in').isVisible()], [false, false], 'nothing is known yet');
+  // By itself, after a while.
+  await page.waitForFunction(() => kye.account.tries === 2, null, { timeout: 8000 });
+  assert.equal(asked, 2);
+  // And at once when the connection is back.
+  answers = true;
+  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await page.waitForFunction(() => kye.account.reached);
+  assert.equal(await page.locator('#account-button').innerText(), 'Ada');
+  assert.equal(asked, 3);
+  // Coming back to the page asks only as long as there was no answer.
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForTimeout(4000);
+  assert.equal(asked, 3, 'not again once it is known');
+}]);
+
 for (const engine of ['chromium', 'firefox', 'webkit']) jobs.push(['what else is told', engine, { serviceWorkers: 'block', locale: 'en' }, async ({ open, context, site }) => {
   const events = [], whose = [];
   let user = null;
